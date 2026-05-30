@@ -1,0 +1,2212 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Analyseur FEC</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* ═══════════════════════════════════════════════════════════════
+     DESIGN TOKENS — Finance Pro · IBM Plex Sans
+     Palette : navy (#0F172A) + accent #0369A1
+     ═══════════════════════════════════════════════════════════════ */
+  :root {
+    --bg:            #F8FAFC;
+    --surface:       #FFFFFF;
+    --surface-2:     #F1F5F9;
+    --border:        #E2E8F0;
+    --border-strong: #CBD5E1;
+    --text:          #020617;
+    --text-muted:    #475569;
+    --text-subtle:   #94A3B8;
+    --primary:       #0F172A;
+    --accent:        #0369A1;
+    --accent-2:      #075985;
+    --accent-soft:   #E0F2FE;
+    --success:       #16A34A;
+    --success-soft:  #DCFCE7;
+    --warning:       #B45309;
+    --warning-soft:  #FEF3C7;
+    --error:         #DC2626;
+    --error-soft:    #FEE2E2;
+
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 16px;
+    --radius-xl: 20px;
+
+    --shadow-xs: 0 1px 2px rgba(15,23,42,.05);
+    --shadow-sm: 0 1px 3px rgba(15,23,42,.06), 0 1px 2px rgba(15,23,42,.04);
+    --shadow-md: 0 4px 6px -1px rgba(15,23,42,.08), 0 2px 4px -2px rgba(15,23,42,.04);
+    --shadow-lg: 0 10px 25px -5px rgba(15,23,42,.10), 0 8px 10px -6px rgba(15,23,42,.04);
+
+    --ease-out:    cubic-bezier(0.16, 1, 0.3, 1);
+    --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  }
+
+  /* RESET ───────────────────────────────────────────────────────── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  [hidden] { display: none !important; }
+  html { -webkit-text-size-adjust: 100%; }
+
+  body {
+    font-family: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-size: 16px;
+    line-height: 1.5;
+    color: var(--text);
+    background: var(--bg);
+    background-image:
+      radial-gradient(circle at 0% 0%, rgba(3,105,161,.05) 0%, transparent 45%),
+      radial-gradient(circle at 100% 8%, rgba(15,23,42,.04) 0%, transparent 50%);
+    background-attachment: fixed;
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 56px 20px 48px;
+    gap: 28px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* HEADER ──────────────────────────────────────────────────────── */
+  .header {
+    width: 100%;
+    max-width: 640px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 14px;
+  }
+
+  .brand-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--text-muted);
+    letter-spacing: 0.01em;
+    box-shadow: var(--shadow-xs);
+  }
+  .brand-mark .status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--success);
+    box-shadow: 0 0 0 3px rgba(22,163,74,.18);
+    animation: pulse 2.4s var(--ease-out) infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { box-shadow: 0 0 0 3px rgba(22,163,74,.18); }
+    50%      { box-shadow: 0 0 0 5px rgba(22,163,74,.08); }
+  }
+
+  h1 {
+    font-size: clamp(1.875rem, 4vw + 0.5rem, 2.375rem);
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    color: var(--primary);
+    line-height: 1.1;
+  }
+
+  .subtitle {
+    color: var(--text-muted);
+    font-size: 0.975rem;
+    max-width: 520px;
+  }
+  .subtitle code {
+    font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 0.82em;
+    padding: 1px 7px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--primary);
+  }
+
+  /* CARDS ───────────────────────────────────────────────────────── */
+  .card {
+    width: 100%;
+    max-width: 640px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+    padding: 28px;
+    box-shadow: var(--shadow-sm);
+  }
+
+  /* DROP ZONE ───────────────────────────────────────────────────── */
+  #drop-zone {
+    position: relative;
+    border: 1.5px dashed var(--border-strong);
+    border-radius: var(--radius-lg);
+    padding: 40px 24px;
+    text-align: center;
+    cursor: pointer;
+    user-select: none;
+    background: var(--surface-2);
+    transition: border-color 200ms var(--ease-out),
+                background-color 200ms var(--ease-out),
+                transform 220ms var(--ease-spring);
+  }
+  #drop-zone:hover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  #drop-zone:focus-visible {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 4px rgba(3,105,161,.15);
+  }
+  #drop-zone.over {
+    border-color: var(--accent);
+    border-style: solid;
+    background: var(--accent-soft);
+    transform: scale(1.005);
+  }
+  #drop-zone.done {
+    border-color: var(--success);
+    border-style: solid;
+    background: var(--success-soft);
+  }
+
+  .drop-icon {
+    width: 56px;
+    height: 56px;
+    margin: 0 auto 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    color: var(--accent);
+    box-shadow: var(--shadow-xs);
+    transition: transform 280ms var(--ease-spring),
+                color 200ms var(--ease-out),
+                border-color 200ms var(--ease-out);
+  }
+  #drop-zone:hover .drop-icon { transform: translateY(-2px); }
+  #drop-zone.done .drop-icon {
+    color: var(--success);
+    border-color: rgba(22,163,74,.3);
+  }
+  .drop-icon svg { width: 26px; height: 26px; }
+
+  .drop-label {
+    font-weight: 600;
+    font-size: 0.975rem;
+    color: var(--text);
+    margin-bottom: 4px;
+  }
+  .drop-hint {
+    color: var(--text-subtle);
+    font-size: 0.8rem;
+    font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  }
+
+  #file-input { display: none; }
+
+  /* FILE INFO ───────────────────────────────────────────────────── */
+  #file-info {
+    margin-top: 14px;
+    padding: 12px 14px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    font-size: 0.825rem;
+    font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  #file-info::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--success);
+    box-shadow: 0 0 0 3px rgba(22,163,74,.18);
+    flex-shrink: 0;
+  }
+
+  /* BUTTON ──────────────────────────────────────────────────────── */
+  #btn-generate {
+    margin-top: 16px;
+    width: 100%;
+    padding: 14px 20px;
+    font: inherit;
+    font-size: 0.95rem;
+    font-weight: 600;
+    letter-spacing: 0.005em;
+    color: #FFFFFF;
+    background: linear-gradient(135deg, #0369A1 0%, #075985 100%);
+    border: none;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.18), var(--shadow-md);
+    transition: transform 150ms var(--ease-out),
+                box-shadow 200ms var(--ease-out),
+                filter 150ms ease;
+  }
+  #btn-generate:hover:not(:disabled) {
+    filter: brightness(1.08);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.18), var(--shadow-lg);
+  }
+  #btn-generate:active:not(:disabled) { transform: scale(0.985); }
+  #btn-generate:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 4px rgba(3,105,161,.30), var(--shadow-md);
+  }
+  #btn-generate:disabled {
+    background: var(--surface-2);
+    color: var(--text-subtle);
+    cursor: not-allowed;
+    box-shadow: none;
+    filter: none;
+  }
+  #btn-generate::before {
+    content: '';
+    width: 16px;
+    height: 16px;
+    background: currentColor;
+    -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/><polyline points='7 10 12 15 17 10'/><line x1='12' y1='15' x2='12' y2='3'/></svg>") center / contain no-repeat;
+            mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/><polyline points='7 10 12 15 17 10'/><line x1='12' y1='15' x2='12' y2='3'/></svg>") center / contain no-repeat;
+    flex-shrink: 0;
+  }
+
+  /* STATUS — JS replaces className with "info"|"success"|"error" only */
+  #status {
+    margin-top: 14px;
+    padding: 12px 14px 12px 38px;
+    border-radius: var(--radius-md);
+    font-size: 0.85rem;
+    line-height: 1.55;
+    border: 1px solid;
+    white-space: pre-line;
+    position: relative;
+  }
+  #status::before {
+    content: '';
+    position: absolute;
+    left: 13px;
+    top: 14px;
+    width: 16px;
+    height: 16px;
+    background: currentColor;
+    -webkit-mask-position: center;
+            mask-position: center;
+    -webkit-mask-repeat: no-repeat;
+            mask-repeat: no-repeat;
+    -webkit-mask-size: contain;
+            mask-size: contain;
+  }
+  #status.info {
+    background: var(--accent-soft);
+    color: #075985;
+    border-color: #BAE6FD;
+  }
+  #status.info::before {
+    -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='10'/><line x1='12' y1='16' x2='12' y2='12'/><line x1='12' y1='8' x2='12.01' y2='8'/></svg>");
+            mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='10'/><line x1='12' y1='16' x2='12' y2='12'/><line x1='12' y1='8' x2='12.01' y2='8'/></svg>");
+  }
+  #status.success {
+    background: var(--success-soft);
+    color: #166534;
+    border-color: #BBF7D0;
+  }
+  #status.success::before {
+    -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><polyline points='20 6 9 17 4 12'/></svg>");
+            mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><polyline points='20 6 9 17 4 12'/></svg>");
+  }
+  #status.error {
+    background: var(--error-soft);
+    color: #991B1B;
+    border-color: #FECACA;
+  }
+  #status.error::before {
+    -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='10'/><line x1='12' y1='8' x2='12' y2='12'/><line x1='12' y1='16' x2='12.01' y2='16'/></svg>");
+            mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='10'/><line x1='12' y1='8' x2='12' y2='12'/><line x1='12' y1='16' x2='12.01' y2='16'/></svg>");
+  }
+
+  /* SHEETS LIST ─────────────────────────────────────────────────── */
+  .sheets-card .card-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 18px;
+    gap: 12px;
+  }
+  .sheets-card h2 {
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--text-subtle);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+  .sheets-card .count-chip {
+    font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    padding: 3px 9px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+  }
+
+  .sheets-group { margin-bottom: 16px; }
+  .sheets-group:last-child { margin-bottom: 0; }
+
+  .sheets-group-title {
+    font-size: 0.7rem;
+    font-weight: 500;
+    color: var(--text-subtle);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .sheets-group-title::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  .sheets-list {
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 6px;
+  }
+  .sheets-list li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 0.825rem;
+    font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    color: var(--text);
+    transition: background 150ms var(--ease-out),
+                border-color 150ms var(--ease-out);
+  }
+  .sheets-list li:hover {
+    background: var(--surface);
+    border-color: var(--border-strong);
+  }
+
+  .sheet-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+  .dot-source  { background: linear-gradient(135deg, #3B82F6, #1D4ED8); }
+  .dot-mapping { background: linear-gradient(135deg, #F59E0B, #B45309); }
+  .dot-tiers   { background: linear-gradient(135deg, #22C55E, #15803D); }
+  .dot-pivot   { background: linear-gradient(135deg, #14B8A6, #0F766E); }
+  .dot-synth   { background: linear-gradient(135deg, #A855F7, #6D28D9); }
+
+  /* FOOTER ──────────────────────────────────────────────────────── */
+  .footer {
+    margin-top: 4px;
+    font-size: 0.74rem;
+    color: var(--text-subtle);
+    font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    text-align: center;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .footer .sep { opacity: 0.5; }
+
+  /* RESPONSIVE ──────────────────────────────────────────────────── */
+  @media (max-width: 480px) {
+    body { padding: 32px 16px 40px; gap: 22px; }
+    .card { padding: 20px; border-radius: var(--radius-lg); }
+    #drop-zone { padding: 32px 16px; }
+    h1 { font-size: 1.75rem; }
+  }
+
+  /* MOTION ──────────────────────────────────────────────────────── */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+    }
+  }
+</style>
+</head>
+<body>
+
+<header class="header">
+  <div class="brand-mark">
+    <span class="status-dot" aria-hidden="true"></span>
+    Outil d'analyse comptable · 100% navigateur
+  </div>
+  <h1>Analyseur FEC</h1>
+  <p class="subtitle">
+    Génère un classeur Excel d'analyse — balance, lettrage, TFT, immobilisations —
+    depuis un Fichier des Écritures Comptables. Conforme <code>PCG ANC 2022-06</code>.
+  </p>
+</header>
+
+<section class="card" aria-label="Importer un fichier FEC">
+  <div id="drop-zone" tabindex="0" role="button" aria-label="Glissez-déposez votre fichier FEC ici, ou cliquez pour parcourir" onclick="document.getElementById('file-input').click()">
+    <div class="drop-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="17 8 12 3 7 8"/>
+        <line x1="12" y1="3" x2="12" y2="15"/>
+      </svg>
+    </div>
+    <div class="drop-label">Glissez-déposez votre fichier FEC</div>
+    <div class="drop-hint">ou cliquez · .txt .csv · tab, pipe ou point-virgule</div>
+  </div>
+  <input type="file" id="file-input" accept=".txt,.csv,.tsv">
+  <div id="file-info" hidden></div>
+  <button id="btn-generate" hidden disabled>Générer le classeur Excel</button>
+  <div id="status" hidden></div>
+</section>
+
+<section class="card sheets-card" aria-label="Aperçu des onglets générés">
+  <div class="card-header">
+    <h2>Onglets générés</h2>
+    <span class="count-chip">11 feuilles · 4 TCD</span>
+  </div>
+
+  <div class="sheets-group">
+    <div class="sheets-group-title">Source</div>
+    <ul class="sheets-list">
+      <li><span class="sheet-dot dot-source"  aria-hidden="true"></span>FEC_Brut</li>
+      <li><span class="sheet-dot dot-mapping" aria-hidden="true"></span>Mapping_PCG</li>
+    </ul>
+  </div>
+
+  <div class="sheets-group">
+    <div class="sheets-group-title">Clients · 411</div>
+    <ul class="sheets-list">
+      <li><span class="sheet-dot dot-tiers" aria-hidden="true"></span>Base_Clients</li>
+      <li><span class="sheet-dot dot-pivot" aria-hidden="true"></span>Balance_Clients</li>
+      <li><span class="sheet-dot dot-pivot" aria-hidden="true"></span>Balance_Âgée_Clients</li>
+    </ul>
+  </div>
+
+  <div class="sheets-group">
+    <div class="sheets-group-title">Fournisseurs · 401</div>
+    <ul class="sheets-list">
+      <li><span class="sheet-dot dot-tiers" aria-hidden="true"></span>Base_Fournisseurs</li>
+      <li><span class="sheet-dot dot-pivot" aria-hidden="true"></span>Balance_Fournisseurs</li>
+      <li><span class="sheet-dot dot-pivot" aria-hidden="true"></span>Balance_Âgée_Fourn</li>
+    </ul>
+  </div>
+
+  <div class="sheets-group">
+    <div class="sheets-group-title">Synthèses</div>
+    <ul class="sheets-list">
+      <li><span class="sheet-dot dot-synth" aria-hidden="true"></span>TFT</li>
+      <li><span class="sheet-dot dot-synth" aria-hidden="true"></span>Immobilisations</li>
+      <li><span class="sheet-dot dot-synth" aria-hidden="true"></span>Capitaux_Propres</li>
+    </ul>
+  </div>
+</section>
+
+<footer class="footer">
+  Traitement local <span class="sep">·</span> Aucun envoi réseau <span class="sep">·</span> xlsx-js-style + JSZip
+</footer>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════════════
+// MAPPING PCG ANC 2022-06
+// Colonnes : Racine | Libellé | TFT_Rubrique | Tableau | Signe
+// Racine sur 2 ou 3 caractères — la VLOOKUP essaie 3 car. puis 2 car.
+// ═══════════════════════════════════════════════════════════════════════════
+const PCG_BASE = [
+  ['Racine','Libellé','TFT_Rubrique','Tableau','Signe'],
+  // ── Classe 1 – Capitaux propres & dettes financières ──────────────────
+  ['101','Capital social','Financement - Capital','Capitaux_Propres',1],
+  ['104','Primes d\'émission / apport','Financement - Capital','Capitaux_Propres',1],
+  ['106','Réserves','N/A - Affectation résultat','Capitaux_Propres',1],
+  ['110','Report à nouveau (créditeur)','N/A - Report','Capitaux_Propres',1],
+  ['119','Report à nouveau (débiteur)','N/A - Report','Capitaux_Propres',-1],
+  ['120','Résultat de l\'exercice (bénéfice)','Exploitation - Résultat net','Capitaux_Propres',1],
+  ['129','Résultat de l\'exercice (perte)','Exploitation - Résultat net','Capitaux_Propres',-1],
+  ['131','Subventions d\'équipement','Financement - Subventions','Capitaux_Propres',1],
+  ['138','Autres subventions d\'investissement','Financement - Subventions','Capitaux_Propres',1],
+  ['142','Provisions réglementées - immob.','Exploitation - Prov. réglementées','Capitaux_Propres',1],
+  ['143','Provisions réglementées - stocks','Exploitation - Prov. réglementées','Capitaux_Propres',1],
+  ['145','Amort. dérogatoires','Exploitation - Prov. réglementées','Capitaux_Propres',1],
+  ['151','Provisions pour litiges','Exploitation - Prov. risques & charges','Non applicable',1],
+  ['153','Provisions pour pensions','Exploitation - Prov. risques & charges','Non applicable',1],
+  ['155','Provisions pour impôts','Exploitation - Prov. risques & charges','Non applicable',1],
+  ['157','Provisions pour charges à répartir','Exploitation - Prov. risques & charges','Non applicable',1],
+  ['158','Autres provisions pour risques','Exploitation - Prov. risques & charges','Non applicable',1],
+  ['161','Emprunts obligataires','Financement - Nouveaux emprunts','Non applicable',1],
+  ['162','Emprunts auprès des établissements de crédit','Financement - Nouveaux emprunts','Non applicable',1],
+  ['163','Emprunts et dettes financières divers','Financement - Nouveaux emprunts','Non applicable',1],
+  ['164','Emprunts auprès des associés','Financement - Comptes courants associés','Non applicable',1],
+  ['165','Dépôts et cautionnements reçus','Financement - Autres','Non applicable',1],
+  ['166','Participation des salariés','Exploitation - Autres charges','Non applicable',1],
+  ['167','Emprunts et dettes assorties de conditions particulières','Financement - Nouveaux emprunts','Non applicable',1],
+  ['168','Intérêts courus','Exploitation - Charges financières','Non applicable',1],
+  ['169','Primes de remboursement des obligations','Exploitation - Charges financières','Non applicable',-1],
+  // ── Classe 2 – Immobilisations ────────────────────────────────────────
+  ['201','Frais d\'établissement','Investissement - Acquisitions incorporelles','Immobilisations',-1],
+  ['203','Frais de recherche et développement','Investissement - Acquisitions incorporelles','Immobilisations',-1],
+  ['205','Concessions, brevets, licences','Investissement - Acquisitions incorporelles','Immobilisations',-1],
+  ['206','Droit au bail','Investissement - Acquisitions incorporelles','Immobilisations',-1],
+  ['207','Fonds commercial','Investissement - Acquisitions incorporelles','Immobilisations',-1],
+  ['208','Autres immobilisations incorporelles','Investissement - Acquisitions incorporelles','Immobilisations',-1],
+  ['211','Terrains','Investissement - Acquisitions corporelles','Immobilisations',-1],
+  ['212','Agencements et aménagements de terrains','Investissement - Acquisitions corporelles','Immobilisations',-1],
+  ['213','Constructions','Investissement - Acquisitions corporelles','Immobilisations',-1],
+  ['214','Constructions sur sol d\'autrui','Investissement - Acquisitions corporelles','Immobilisations',-1],
+  ['215','Installations techniques, matériel et outillage industriels','Investissement - Acquisitions corporelles','Immobilisations',-1],
+  ['218','Autres immobilisations corporelles','Investissement - Acquisitions corporelles','Immobilisations',-1],
+  ['231','Immobilisations corporelles en cours','Investissement - Acquisitions corporelles','Immobilisations',-1],
+  ['232','Immobilisations incorporelles en cours','Investissement - Acquisitions incorporelles','Immobilisations',-1],
+  ['237','Avances et acomptes sur immo. incorporelles','Investissement - Acquisitions incorporelles','Immobilisations',-1],
+  ['238','Avances et acomptes sur immo. corporelles','Investissement - Acquisitions corporelles','Immobilisations',-1],
+  ['261','Titres de participation','Investissement - Titres de participation','Immobilisations',-1],
+  ['266','Autres formes de participation','Investissement - Titres de participation','Immobilisations',-1],
+  ['271','Titres immobilisés autres que TIAP','Investissement - Autres titres immobilisés','Immobilisations',-1],
+  ['272','Titres immobilisés de l\'activité de portefeuille','Investissement - Autres titres immobilisés','Immobilisations',-1],
+  ['274','Prêts','Investissement - Prêts accordés','Immobilisations',-1],
+  ['275','Dépôts et cautionnements versés','Investissement - Autres','Immobilisations',-1],
+  ['276','Avances et acomptes','Investissement - Autres','Immobilisations',-1],
+  ['280','Amortissements des immobilisations incorporelles','Retraitement - Dotations / Reprises','Immobilisations',1],
+  ['281','Amortissements des immobilisations corporelles','Retraitement - Dotations / Reprises','Immobilisations',1],
+  ['290','Dépréciations des immobilisations incorporelles','Retraitement - Dotations / Reprises','Immobilisations',1],
+  ['291','Dépréciations des immobilisations corporelles','Retraitement - Dotations / Reprises','Immobilisations',1],
+  ['293','Dépréciations des immobilisations en cours','Retraitement - Dotations / Reprises','Immobilisations',1],
+  ['296','Dépréciations des participations et créances rattachées','Retraitement - Dotations / Reprises','Immobilisations',1],
+  ['297','Dépréciations des autres immobilisations financières','Retraitement - Dotations / Reprises','Immobilisations',1],
+  // ── Classe 3 – Stocks (racine 2 car.) ────────────────────────────────
+  ['31','Matières premières et fournitures','Exploitation - Variation de stocks','Non applicable',1],
+  ['32','Autres approvisionnements','Exploitation - Variation de stocks','Non applicable',1],
+  ['33','En-cours de production de biens','Exploitation - Variation de stocks','Non applicable',1],
+  ['34','En-cours de production de services','Exploitation - Variation de stocks','Non applicable',1],
+  ['35','Stocks de produits','Exploitation - Variation de stocks','Non applicable',1],
+  ['36','Stocks provenant d\'immobilisations','Exploitation - Variation de stocks','Non applicable',1],
+  ['37','Stocks de marchandises','Exploitation - Variation de stocks','Non applicable',1],
+  ['38','Stocks en voie d\'acheminement','Exploitation - Variation de stocks','Non applicable',1],
+  ['39','Dépréciations des stocks et en-cours','Retraitement - Dotations / Reprises','Non applicable',1],
+  // ── Classe 4 – Tiers ──────────────────────────────────────────────────
+  ['401','Fournisseurs','Exploitation - Var. dettes fournisseurs','Non applicable',1],
+  ['402','Fournisseurs - effets à payer','Exploitation - Var. dettes fournisseurs','Non applicable',1],
+  ['403','Fournisseurs - effets à payer','Exploitation - Var. dettes fournisseurs','Non applicable',1],
+  ['404','Fournisseurs d\'immobilisations','Investissement - Var. dettes sur immo.','Non applicable',1],
+  ['405','Fournisseurs d\'immo. - effets à payer','Investissement - Var. dettes sur immo.','Non applicable',1],
+  ['408','Fournisseurs - factures non parvenues','Exploitation - Var. dettes fournisseurs','Non applicable',1],
+  ['409','Fournisseurs débiteurs - avances versées','Exploitation - Var. créances diverses','Non applicable',-1],
+  ['411','Clients','Exploitation - Var. créances clients','Non applicable',-1],
+  ['412','Clients - effets à recevoir','Exploitation - Var. créances clients','Non applicable',-1],
+  ['413','Clients - effets escomptés non échus','Exploitation - Var. créances clients','Non applicable',-1],
+  ['416','Clients douteux ou litigieux','Exploitation - Var. créances clients','Non applicable',-1],
+  ['417','Clients - autres avoirs','Exploitation - Var. créances clients','Non applicable',-1],
+  ['418','Clients - produits non encore facturés','Exploitation - Var. créances clients','Non applicable',-1],
+  ['419','Clients créditeurs - avances reçues','Exploitation - Var. dettes diverses','Non applicable',1],
+  ['421','Personnel - rémunérations dues','Exploitation - Var. dettes sociales','Non applicable',1],
+  ['422','Comités d\'entreprise / œuvres sociales','Exploitation - Var. dettes sociales','Non applicable',1],
+  ['424','Participation des salariés aux résultats','Exploitation - Var. dettes sociales','Non applicable',1],
+  ['425','Personnel - avances et acomptes','Exploitation - Var. créances diverses','Non applicable',-1],
+  ['426','Personnel - dépôts','Exploitation - Var. créances diverses','Non applicable',-1],
+  ['427','Personnel - oppositions','Exploitation - Var. dettes sociales','Non applicable',1],
+  ['428','Personnel - charges à payer','Exploitation - Var. dettes sociales','Non applicable',1],
+  ['431','Sécurité sociale','Exploitation - Var. dettes sociales','Non applicable',1],
+  ['437','Autres organismes sociaux','Exploitation - Var. dettes sociales','Non applicable',1],
+  ['438','Organismes sociaux - charges à payer','Exploitation - Var. dettes sociales','Non applicable',1],
+  ['441','État - impôts sur les bénéfices','Exploitation - Var. dettes fiscales','Non applicable',1],
+  ['442','État - autres impôts, taxes et versements assimilés','Exploitation - Var. dettes fiscales','Non applicable',1],
+  ['443','Opérations particulières avec l\'État','Exploitation - Var. dettes fiscales','Non applicable',1],
+  ['444','État - impôts sur les bénéfices','Exploitation - Var. dettes fiscales','Non applicable',1],
+  ['445','État - taxes sur le chiffre d\'affaires','Exploitation - Var. dettes fiscales','Non applicable',1],
+  ['446','Obligations cautionnées','Exploitation - Var. dettes fiscales','Non applicable',1],
+  ['447','Autres impôts, taxes et versements assimilés','Exploitation - Var. dettes fiscales','Non applicable',1],
+  ['448','État - charges à payer','Exploitation - Var. dettes fiscales','Non applicable',1],
+  ['449','État - Créances','Exploitation - Var. créances fiscales','Non applicable',-1],
+  ['451','Groupe','Financement - Flux intra-groupe','Non applicable',1],
+  ['455','Associés - comptes courants','Financement - Comptes courants associés','Non applicable',1],
+  ['456','Associés - opérations sur le capital','Financement - Capital','Non applicable',1],
+  ['457','Associés - dividendes à payer','Financement - Dividendes versés','Non applicable',-1],
+  ['458','Associés - intérêts à payer','Financement - Autres','Non applicable',-1],
+  ['462','Créances sur cessions d\'immobilisations','Investissement - Produits de cessions','Non applicable',1],
+  ['464','Dettes sur acquisitions de valeurs mobilières de placement','Investissement - Acquisitions VMP','Non applicable',-1],
+  ['467','Autres comptes débiteurs ou créditeurs','Exploitation - Autres','Non applicable',1],
+  ['486','Charges constatées d\'avance','Exploitation - Var. créances diverses','Non applicable',-1],
+  ['487','Produits constatés d\'avance','Exploitation - Var. dettes diverses','Non applicable',1],
+  ['491','Dépréciations des comptes clients','Retraitement - Dotations / Reprises','Non applicable',1],
+  ['496','Dépréciations des comptes débiteurs divers','Retraitement - Dotations / Reprises','Non applicable',1],
+  // ── Classe 5 – Trésorerie ─────────────────────────────────────────────
+  ['50','Valeurs mobilières de placement','Investissement - VMP','Non applicable',-1],
+  ['51','Banques, établissements financiers','Trésorerie - Disponibilités fin de période','Non applicable',1],
+  ['53','Caisse','Trésorerie - Disponibilités fin de période','Non applicable',1],
+  ['54','Régies d\'avances et accréditifs','Trésorerie - Disponibilités fin de période','Non applicable',1],
+  ['58','Virements internes','Trésorerie - Disponibilités fin de période','Non applicable',1],
+  ['59','Dépréciations des VMP','Retraitement - Dotations / Reprises','Non applicable',1],
+  // ── Classe 6 – Charges (racine 2 car. sauf exceptions 3 car.) ─────────
+  ['601','Achats de matières premières','Exploitation - Charges opérationnelles','Non applicable',-1],
+  ['602','Achats d\'autres approvisionnements','Exploitation - Charges opérationnelles','Non applicable',-1],
+  ['603','Variation des stocks','Exploitation - Charges opérationnelles','Non applicable',-1],
+  ['604','Achats d\'études et prestations de services','Exploitation - Charges opérationnelles','Non applicable',-1],
+  ['605','Achats de matériel, équipements et travaux','Exploitation - Charges opérationnelles','Non applicable',-1],
+  ['606','Achats non stockés de matières et fournitures','Exploitation - Charges opérationnelles','Non applicable',-1],
+  ['607','Achats de marchandises','Exploitation - Charges opérationnelles','Non applicable',-1],
+  ['608','Frais accessoires d\'achat','Exploitation - Charges opérationnelles','Non applicable',-1],
+  ['609','Rabais, remises et ristournes obtenus','Exploitation - Charges opérationnelles','Non applicable',1],
+  ['61','Services extérieurs','Exploitation - Charges opérationnelles','Non applicable',-1],
+  ['62','Autres services extérieurs','Exploitation - Charges opérationnelles','Non applicable',-1],
+  ['63','Impôts, taxes et versements assimilés','Exploitation - Impôts & taxes','Non applicable',-1],
+  ['641','Rémunérations du personnel','Exploitation - Charges de personnel','Non applicable',-1],
+  ['645','Charges de sécurité sociale','Exploitation - Charges de personnel','Non applicable',-1],
+  ['646','Cotisations aux caisses de retraite','Exploitation - Charges de personnel','Non applicable',-1],
+  ['647','Autres charges sociales','Exploitation - Charges de personnel','Non applicable',-1],
+  ['648','Autres charges de personnel','Exploitation - Charges de personnel','Non applicable',-1],
+  ['64','Charges de personnel','Exploitation - Charges de personnel','Non applicable',-1],
+  ['651','Redevances pour concessions, brevets','Exploitation - Autres charges','Non applicable',-1],
+  ['652','Charges locatives','Exploitation - Autres charges','Non applicable',-1],
+  ['654','Pertes sur créances irrécouvrables','Exploitation - Autres charges','Non applicable',-1],
+  ['655','Quotes-parts de résultat sur opérations faites en commun','Exploitation - Autres charges','Non applicable',-1],
+  ['658','Charges diverses de gestion courante','Exploitation - Autres charges','Non applicable',-1],
+  ['65','Autres charges de gestion courante','Exploitation - Autres charges','Non applicable',-1],
+  ['661','Charges d\'intérêts','Exploitation - Charges financières','Non applicable',-1],
+  ['664','Pertes sur créances liées à des participations','Exploitation - Charges financières','Non applicable',-1],
+  ['665','Escomptes accordés','Exploitation - Charges financières','Non applicable',-1],
+  ['666','Pertes de change','Exploitation - Charges financières','Non applicable',-1],
+  ['667','Charges nettes sur cessions de VMP','Investissement - Charges sur cessions VMP','Non applicable',-1],
+  ['668','Autres charges financières','Exploitation - Charges financières','Non applicable',-1],
+  ['66','Charges financières','Exploitation - Charges financières','Non applicable',-1],
+  ['671','Charges exceptionnelles sur opérations de gestion','Exploitation - Charges exceptionnelles','Non applicable',-1],
+  ['672','Charges sur exercices antérieurs','Exploitation - Charges exceptionnelles','Non applicable',-1],
+  ['675','Valeurs comptables des éléments d\'actif cédés','Investissement - Valeur nette des cessions','Non applicable',-1],
+  ['678','Autres charges exceptionnelles','Exploitation - Charges exceptionnelles','Non applicable',-1],
+  ['67','Charges exceptionnelles','Exploitation - Charges exceptionnelles','Non applicable',-1],
+  ['681','Dotations aux amortissements et provisions - charges d\'exploitation','Retraitement - Dotations','Non applicable',-1],
+  ['686','Dotations aux amortissements et provisions - charges financières','Retraitement - Dotations','Non applicable',-1],
+  ['687','Dotations aux amortissements et provisions - charges exceptionnelles','Retraitement - Dotations','Non applicable',-1],
+  ['68','Dotations aux amortissements et provisions','Retraitement - Dotations','Non applicable',-1],
+  ['691','Participation des salariés','Exploitation - Participation salariés','Non applicable',-1],
+  ['695','Impôts sur les bénéfices','Exploitation - Impôts sur les bénéfices','Non applicable',-1],
+  ['696','Imposition forfaitaire annuelle','Exploitation - Impôts sur les bénéfices','Non applicable',-1],
+  ['698','Intégration fiscale - charges','Exploitation - Impôts sur les bénéfices','Non applicable',-1],
+  ['699','Produits - report en arrière des déficits','Exploitation - Impôts sur les bénéfices','Non applicable',1],
+  ['69','Impôts sur les bénéfices et assimilés','Exploitation - Impôts sur les bénéfices','Non applicable',-1],
+  // ── Classe 7 – Produits (racine 2 car. sauf exceptions 3 car.) ─────────
+  ['701','Ventes de produits finis','Exploitation - Chiffre d\'affaires','Non applicable',1],
+  ['702','Ventes de produits intermédiaires','Exploitation - Chiffre d\'affaires','Non applicable',1],
+  ['703','Ventes de produits résiduels','Exploitation - Chiffre d\'affaires','Non applicable',1],
+  ['704','Travaux','Exploitation - Chiffre d\'affaires','Non applicable',1],
+  ['705','Études','Exploitation - Chiffre d\'affaires','Non applicable',1],
+  ['706','Prestations de services','Exploitation - Chiffre d\'affaires','Non applicable',1],
+  ['707','Ventes de marchandises','Exploitation - Chiffre d\'affaires','Non applicable',1],
+  ['708','Produits des activités annexes','Exploitation - Chiffre d\'affaires','Non applicable',1],
+  ['709','Rabais, remises et ristournes accordés','Exploitation - Chiffre d\'affaires','Non applicable',-1],
+  ['71','Production stockée','Exploitation - Production stockée','Non applicable',1],
+  ['72','Production immobilisée','Investissement - Production immobilisée','Non applicable',1],
+  ['73','Produits nets partiels sur opérations faites en commun','Exploitation - Autres produits','Non applicable',1],
+  ['74','Subventions d\'exploitation','Exploitation - Subventions d\'exploitation','Non applicable',1],
+  ['751','Redevances pour concessions, brevets','Exploitation - Autres produits','Non applicable',1],
+  ['752','Revenus des immeubles non affectés aux activités professionnelles','Exploitation - Autres produits','Non applicable',1],
+  ['753','Quotes-parts de résultat','Exploitation - Autres produits','Non applicable',1],
+  ['754','Ristournes perçues des coopératives','Exploitation - Autres produits','Non applicable',1],
+  ['755','Fonds de soutien reçus','Exploitation - Autres produits','Non applicable',1],
+  ['758','Produits divers de gestion courante','Exploitation - Autres produits','Non applicable',1],
+  ['75','Autres produits de gestion courante','Exploitation - Autres produits','Non applicable',1],
+  ['761','Produits de participations','Exploitation - Produits financiers','Non applicable',1],
+  ['762','Produits des autres immobilisations financières','Exploitation - Produits financiers','Non applicable',1],
+  ['763','Revenus des créances commerciales','Exploitation - Produits financiers','Non applicable',1],
+  ['764','Revenus des valeurs mobilières de placement','Exploitation - Produits financiers','Non applicable',1],
+  ['765','Escomptes obtenus','Exploitation - Produits financiers','Non applicable',1],
+  ['766','Gains de change','Exploitation - Produits financiers','Non applicable',1],
+  ['767','Produits nets sur cessions de VMP','Investissement - Produits sur cessions VMP','Non applicable',1],
+  ['768','Autres produits financiers','Exploitation - Produits financiers','Non applicable',1],
+  ['76','Produits financiers','Exploitation - Produits financiers','Non applicable',1],
+  ['771','Produits exceptionnels sur opérations de gestion','Exploitation - Produits exceptionnels','Non applicable',1],
+  ['772','Produits sur exercices antérieurs','Exploitation - Produits exceptionnels','Non applicable',1],
+  ['775','Produits des cessions d\'éléments d\'actif','Investissement - Produits de cessions d\'immo.','Non applicable',1],
+  ['777','Quote-part des subventions d\'investissement virée au résultat','Financement - Subventions (virement)','Capitaux_Propres',1],
+  ['778','Autres produits exceptionnels','Exploitation - Produits exceptionnels','Non applicable',1],
+  ['78','Reprises sur amortissements et provisions','Retraitement - Reprises','Non applicable',1],
+  ['781','Reprises - charges d\'exploitation','Retraitement - Reprises','Non applicable',1],
+  ['786','Reprises - charges financières','Retraitement - Reprises','Non applicable',1],
+  ['787','Reprises - charges exceptionnelles','Retraitement - Reprises','Non applicable',1],
+  ['791','Transferts de charges d\'exploitation','Exploitation - Transferts de charges','Non applicable',1],
+  ['796','Transferts de charges financières','Exploitation - Transferts de charges','Non applicable',1],
+  ['797','Transferts de charges exceptionnelles','Exploitation - Transferts de charges','Non applicable',1],
+  ['79','Transferts de charges','Exploitation - Transferts de charges','Non applicable',1],
+];
+
+// ═══════════════════════════════════════════════════════════════════════════
+// TYPE MAP pour Mapping_PCG colonnes 6-8 (Type_1, Type_2, Type_3)
+// ═══════════════════════════════════════════════════════════════════════════
+const TYPE_MAP = {
+  '10': ['Passif','Capitaux propres','Capital & réserves'],
+  '11': ['Passif','Capitaux propres','Report à nouveau'],
+  '12': ['Passif','Capitaux propres','Résultat de l\'exercice'],
+  '13': ['Passif','Capitaux propres','Subventions d\'investissement'],
+  '14': ['Passif','Capitaux propres','Provisions réglementées'],
+  '15': ['Passif','Provisions risques & charges','Provisions pour risques'],
+  '16': ['Passif','Dettes financières','Emprunts & dettes financières LT'],
+  '168':['Passif','Dettes financières','Intérêts courus sur emprunts'],
+  '20': ['Actif','Immobilisations incorporelles','Immo. incorp. - Frais & brevets'],
+  '21': ['Actif','Immobilisations corporelles','Immo. corp. - Terrains & constructions'],
+  '215':['Actif','Immobilisations corporelles','Immo. corp. - Matériel & outillage'],
+  '218':['Actif','Immobilisations corporelles','Immo. corp. - Autres'],
+  '23': ['Actif','Immobilisations en cours','Immo. en cours'],
+  '26': ['Actif','Immobilisations financières','Titres de participation'],
+  '27': ['Actif','Immobilisations financières','Autres immo. financières'],
+  '28': ['Actif','Amortissements','Amort. immo. (correction de valeur)'],
+  '29': ['Actif','Dépréciations immo.','Dépréc. immo. (correction de valeur)'],
+  '3':  ['Actif','Stocks & en-cours','Actif circulant - Stocks'],
+  '39': ['Actif','Dépréciations stocks','Correction de valeur - Stocks'],
+  '409':['Actif','Fournisseurs débiteurs','Actif circulant - Autres créances'],
+  '40': ['Passif','Dettes fournisseurs','Passif circulant - Fournisseurs'],
+  '411':['Actif','Créances clients','Actif circulant - Clients'],
+  '416':['Actif','Créances clients (douteux)','Actif circulant - Clients douteux'],
+  '41': ['Actif','Créances clients','Actif circulant - Clients'],
+  '419':['Passif','Avances clients reçues','Passif circulant - Clients créditeurs'],
+  '425':['Actif','Autres créances','Actif circulant - Personnel débiteur'],
+  '42': ['Passif','Dettes sociales','Passif circulant - Personnel & orga. sociaux'],
+  '43': ['Passif','Dettes sociales','Passif circulant - Organismes sociaux'],
+  '449':['Actif','Créances fiscales','Actif circulant - État débiteur'],
+  '44': ['Passif','Dettes fiscales','Passif circulant - État & collectivités'],
+  '455':['Passif','Comptes courants associés','Passif - Associés & groupe'],
+  '45': ['Passif','Comptes courants','Passif - Associés & groupe'],
+  '462':['Actif','Créances sur cessions immo.','Actif circulant - Créances diverses'],
+  '46': ['Passif','Créditeurs & débiteurs divers','Passif circulant - Divers'],
+  '486':['Actif','Charges constatées d\'avance','Actif circulant - Régularisation'],
+  '487':['Passif','Produits constatés d\'avance','Passif circulant - Régularisation'],
+  '49': ['Actif','Dépréciations créances','Correction de valeur - Créances'],
+  '50': ['Actif','Valeurs mobilières de placement','Trésorerie - VMP'],
+  '5':  ['Actif','Trésorerie & disponibilités','Trésorerie'],
+  '59': ['Actif','Dépréciations VMP','Correction de valeur - VMP'],
+  '601':['Résultat','Achats de matières','Charges - Achats & variation stocks'],
+  '602':['Résultat','Achats autres approv.','Charges - Achats & variation stocks'],
+  '603':['Résultat','Variation de stocks','Charges - Achats & variation stocks'],
+  '607':['Résultat','Achats de marchandises','Charges - Achats & variation stocks'],
+  '60': ['Résultat','Achats','Charges - Achats & variation stocks'],
+  '61': ['Résultat','Services extérieurs','Charges - Services extérieurs'],
+  '62': ['Résultat','Autres services extérieurs','Charges - Services extérieurs'],
+  '63': ['Résultat','Impôts & taxes','Charges - Impôts & taxes'],
+  '641':['Résultat','Salaires & traitements','Charges de personnel'],
+  '645':['Résultat','Charges sociales','Charges de personnel'],
+  '64': ['Résultat','Charges de personnel','Charges de personnel'],
+  '65': ['Résultat','Autres charges de gestion','Charges - Autres charges opérat.'],
+  '661':['Résultat','Intérêts & charges assimilées','Charges financières'],
+  '66': ['Résultat','Charges financières','Charges financières'],
+  '675':['Résultat','VNC des éléments cédés','Charges exceptionnelles - Cessions'],
+  '671':['Résultat','Charges except. sur gestion','Charges exceptionnelles'],
+  '67': ['Résultat','Charges exceptionnelles','Charges exceptionnelles'],
+  '681':['Résultat','Dot. amort. exploitation','Dotations aux amort. & provisions'],
+  '686':['Résultat','Dot. amort. financiers','Dotations aux amort. & provisions'],
+  '687':['Résultat','Dot. amort. exceptionnels','Dotations aux amort. & provisions'],
+  '68': ['Résultat','Dotations aux amort. & prov.','Dotations aux amort. & provisions'],
+  '695':['Résultat','Impôts sur les bénéfices','Charges - IS & assimilés'],
+  '69': ['Résultat','IS & assimilés','Charges - IS & assimilés'],
+  '701':['Résultat','Ventes de produits finis','Produits - Chiffre d\'affaires'],
+  '706':['Résultat','Prestations de services','Produits - Chiffre d\'affaires'],
+  '707':['Résultat','Ventes de marchandises','Produits - Chiffre d\'affaires'],
+  '70': ['Résultat','Chiffre d\'affaires','Produits - Chiffre d\'affaires'],
+  '71': ['Résultat','Production stockée','Produits - Production'],
+  '72': ['Résultat','Production immobilisée','Produits - Production'],
+  '74': ['Résultat','Subventions d\'exploitation','Produits - Subventions'],
+  '75': ['Résultat','Autres produits de gestion','Produits - Autres produits expl.'],
+  '761':['Résultat','Produits de participations','Produits financiers'],
+  '764':['Résultat','Revenus VMP','Produits financiers'],
+  '766':['Résultat','Gains de change','Produits financiers'],
+  '76': ['Résultat','Produits financiers','Produits financiers'],
+  '775':['Résultat','Prix de cession immo.','Produits except. - Cessions'],
+  '777':['Résultat','Subv. invest. virées au résultat','Produits except. - Subv. inv.'],
+  '771':['Résultat','Produits except. sur gestion','Produits exceptionnels'],
+  '77': ['Résultat','Produits exceptionnels','Produits exceptionnels'],
+  '781':['Résultat','Reprises exploitation','Reprises sur amort. & provisions'],
+  '786':['Résultat','Reprises financières','Reprises sur amort. & provisions'],
+  '787':['Résultat','Reprises exceptionnelles','Reprises sur amort. & provisions'],
+  '78': ['Résultat','Reprises sur amort. & prov.','Reprises sur amort. & provisions'],
+  '79': ['Résultat','Transferts de charges','Produits - Transferts de charges'],
+};
+
+function getPCGTypes(racine) {
+  for (const len of [3, 2, 1]) {
+    const k = racine.substring(0, len);
+    if (TYPE_MAP[k]) return TYPE_MAP[k];
+  }
+  return ['?', '?', '?'];
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// UTILITAIRES
+// ═══════════════════════════════════════════════════════════════════════════
+
+function colLetter(n) {
+  let s = '';
+  for (let i = n; i >= 0; i = Math.floor(i / 26) - 1)
+    s = String.fromCharCode(65 + i % 26) + s;
+  return s;
+}
+
+function normalizeKey(s) {
+  return s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\W/g, '');
+}
+
+function setFormulaCell(ws, r, c, formula, numericHint) {
+  const addr = XLSX.utils.encode_cell({ r, c });
+  ws[addr] = numericHint
+    ? { t: 'n', f: formula, v: 0 }
+    : { t: 's', f: formula, v: '' };
+}
+
+function updateRef(ws, nRows, nCols) {
+  ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: nRows, c: nCols - 1 } });
+}
+
+function r2(v) { return Math.round(v * 100) / 100; }
+
+function sumBy(rows, col, ...prefixes) {
+  return rows.filter(r => prefixes.some(p => r._CompteNum.startsWith(p)))
+             .reduce((s, r) => s + r[col], 0);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// HELPERS JournalCode
+// ═══════════════════════════════════════════════════════════════════════════
+
+function getJournalCode(row) {
+  const k = Object.keys(row).find(x => !x.startsWith('_') && normalizeKey(x) === 'journalcode');
+  return k ? String(row[k] || '').toUpperCase().trim() : '';
+}
+
+function isOpeningEntry(row) {
+  return /^(AN|A[- ]?NOU|OUV|ANOV)/i.test(getJournalCode(row));
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// PARSING FEC
+// ═══════════════════════════════════════════════════════════════════════════
+
+function parseFEC(raw) {
+  const text = raw.replace(/^﻿/, '');
+  const lines = text.split(/\r?\n/).filter(l => l.trim() !== '');
+  if (lines.length < 2) throw new Error('Fichier trop court ou vide');
+
+  // Détection du délimiteur
+  const firstLine = lines[0];
+  const pipes = (firstLine.match(/\|/g) || []).length;
+  const tabs  = (firstLine.match(/\t/g) || []).length;
+  const semis = (firstLine.match(/;/g)  || []).length;
+  const delim = pipes >= tabs && pipes >= semis ? '|'
+              : tabs >= semis ? '\t' : ';';
+
+  const rawHeaders = firstLine.split(delim).map(h => h.trim().replace(/^"|"$/g, ''));
+  const hn = rawHeaders.map(normalizeKey);
+
+  const find = (...names) => {
+    for (const n of names) {
+      const i = hn.indexOf(normalizeKey(n));
+      if (i !== -1) return i;
+    }
+    return -1;
+  };
+
+  const iDebit        = find('Debit', 'Débit');
+  const iCredit       = find('Credit', 'Crédit');
+  const iMontant      = find('Montant');
+  const iSens         = find('Sens');
+  const iCompteNum    = find('CompteNum');
+  const iCompteLib    = find('CompteLib');
+  const iCompAuxNum   = find('CompAuxNum');
+  const iEcritureDate = find('EcritureDate');
+  const iEcritureLet  = find('EcritureLet');
+
+  if (iCompteNum === -1) throw new Error('Colonne CompteNum introuvable dans le fichier');
+
+  const isMontantSens = iDebit === -1 && iMontant !== -1 && iSens !== -1;
+  if (!isMontantSens && iDebit === -1) throw new Error('Colonnes Debit/Credit ou Montant/Sens introuvables');
+
+  const rows = [];
+  for (let i = 1; i < lines.length; i++) {
+    const vals = lines[i].split(delim);
+    const row = {};
+    rawHeaders.forEach((h, idx) => {
+      row[h] = (vals[idx] || '').trim().replace(/^"|"$/g, '');
+    });
+
+    let debit, credit;
+    if (isMontantSens) {
+      const m = parseFloat((vals[iMontant] || '0').replace(',', '.')) || 0;
+      const s = (vals[iSens] || '').trim().toUpperCase();
+      debit  = s === 'D' ? m : 0;
+      credit = s === 'C' ? m : 0;
+    } else {
+      debit  = parseFloat((vals[iDebit]  || '0').replace(',', '.')) || 0;
+      credit = parseFloat((vals[iCredit] || '0').replace(',', '.')) || 0;
+    }
+
+    const compteNum = (vals[iCompteNum] || '').trim();
+    const dateStr   = iEcritureDate !== -1 ? (vals[iEcritureDate] || '').trim() : '';
+    const auxNum    = iCompAuxNum   !== -1 ? (vals[iCompAuxNum]   || '').trim() : '';
+    const letCode   = iEcritureLet  !== -1 ? (vals[iEcritureLet]  || '').trim() : '';
+
+    row._Debit    = debit;
+    row._Credit   = credit;
+    row._Solde    = Math.round((debit - credit) * 100) / 100;
+    row._Mois     = parseMois(dateStr);
+    row._CompteNum = compteNum;
+    row._Cle      = auxNum + '|' + letCode;
+
+    rows.push(row);
+  }
+
+  return { rawHeaders, rows, isMontantSens, delim };
+}
+
+function parseMois(s) {
+  const d = s.replace(/\D/g, '');
+  if (d.length >= 8) {
+    if (/^\d{4}/.test(d)) return d.slice(0, 4) + '-' + d.slice(4, 6);
+  }
+  return '';
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// CONSTRUCTION DES ONGLETS
+// ═══════════════════════════════════════════════════════════════════════════
+
+// ── FEC_Brut ──────────────────────────────────────────────────────────────
+function buildFECBrut(wb, fecData) {
+  const { rawHeaders, rows, isMontantSens } = fecData;
+
+  // En-têtes étendus — Solde juste après Credit, puis Mois, TFT_Rubrique, Tableau, Type_1, Type_2, Type_3
+  let baseH = [...rawHeaders];
+  if (isMontantSens) {
+    if (!baseH.includes('Debit'))  baseH.push('Debit');
+    if (!baseH.includes('Credit')) baseH.push('Credit');
+  }
+
+  // Trouver la position de Credit pour insérer Solde juste après
+  let extH = [...baseH];
+  const iCreditInBase = extH.findIndex(h => normalizeKey(h) === 'credit');
+  const insertAfter = iCreditInBase >= 0 ? iCreditInBase : extH.length - 1;
+
+  // Insérer Solde juste après Credit si pas déjà présent
+  if (!extH.includes('Solde')) {
+    extH.splice(insertAfter + 1, 0, 'Solde');
+  }
+
+  // Ajouter les autres colonnes calculées à la fin si pas présentes
+  ['Mois', 'TFT_Rubrique', 'Tableau', 'Type_1', 'Type_2', 'Type_3'].forEach(c => {
+    if (!extH.includes(c)) extH.push(c);
+  });
+
+  const normH = extH.map(normalizeKey);
+  const iCompteNum = normH.indexOf(normalizeKey('CompteNum'));
+  const compteNumL = colLetter(iCompteNum);
+  const iTFTRub  = extH.indexOf('TFT_Rubrique');
+  const iTableau = extH.indexOf('Tableau');
+  const iType1   = extH.indexOf('Type_1');
+  const iType2   = extH.indexOf('Type_2');
+  const iType3   = extH.indexOf('Type_3');
+
+  const aoa = [extH];
+  rows.forEach(row => {
+    aoa.push(extH.map(h => {
+      if (h === 'Debit')   return row._Debit;
+      if (h === 'Credit')  return row._Credit;
+      if (h === 'Solde')   return row._Solde;
+      if (h === 'Mois')    return row._Mois;
+      if (h === 'TFT_Rubrique' || h === 'Tableau' || h === 'Type_1' || h === 'Type_2' || h === 'Type_3') return '';
+      return row[h] ?? '';
+    }));
+  });
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  const n = rows.length;
+
+  // Écriture des formules VLOOKUP (vers Mapping_PCG qui a maintenant 8 colonnes)
+  for (let r = 0; r < n; r++) {
+    const er = r + 2;
+    const ref = `${compteNumL}${er}`;
+    const v3_5 = `VLOOKUP(LEFT(${ref},3),Mapping_PCG!$A:$H,`;
+    const v2_5 = `VLOOKUP(LEFT(${ref},2),Mapping_PCG!$A:$H,`;
+
+    if (iTFTRub >= 0)
+      setFormulaCell(ws, r + 1, iTFTRub,
+        `IFERROR(${v3_5}3,FALSE),IFERROR(${v2_5}3,FALSE),"Non mappé"))`, false);
+
+    if (iTableau >= 0)
+      setFormulaCell(ws, r + 1, iTableau,
+        `IFERROR(${v3_5}4,FALSE),IFERROR(${v2_5}4,FALSE),"N/A"))`, false);
+
+    if (iType1 >= 0)
+      setFormulaCell(ws, r + 1, iType1,
+        `IFERROR(${v3_5}6,FALSE),IFERROR(${v2_5}6,FALSE),"?"))`, false);
+
+    if (iType2 >= 0)
+      setFormulaCell(ws, r + 1, iType2,
+        `IFERROR(${v3_5}7,FALSE),IFERROR(${v2_5}7,FALSE),"?"))`, false);
+
+    if (iType3 >= 0)
+      setFormulaCell(ws, r + 1, iType3,
+        `IFERROR(${v3_5}8,FALSE),IFERROR(${v2_5}8,FALSE),"?"))`, false);
+  }
+
+  updateRef(ws, n, extH.length);
+  ws['!cols'] = extH.map(h => ({ wch: Math.max(10, h.length + 2) }));
+  XLSX.utils.book_append_sheet(wb, ws, 'FEC_Brut');
+
+  return {
+    compteNum: colLetter(extH.findIndex(h => normalizeKey(h) === 'comptenum')),
+    journalCode: colLetter(extH.findIndex(h => normalizeKey(h) === 'journalcode')),
+    ecritureDate: colLetter(extH.findIndex(h => normalizeKey(h) === 'ecrituredate')),
+    debit: colLetter(extH.indexOf('Debit')),
+    credit: colLetter(extH.indexOf('Credit')),
+    solde: colLetter(extH.indexOf('Solde')),
+    nRows: rows.length,
+  };
+}
+
+// ── Mapping_PCG ───────────────────────────────────────────────────────────
+function buildMappingPCG(wb) {
+  const fullPCG = [
+    ['Racine','Libellé','TFT_Rubrique','Tableau','Signe','Type_1','Type_2','Type_3'],
+    ...PCG_BASE.slice(1).map(row => [...row, ...getPCGTypes(row[0])])
+  ];
+
+  const ws = XLSX.utils.aoa_to_sheet(fullPCG);
+  ws['!cols'] = [{ wch: 8 }, { wch: 52 }, { wch: 50 }, { wch: 18 }, { wch: 7 }, { wch: 16 }, { wch: 34 }, { wch: 44 }];
+  XLSX.utils.book_append_sheet(wb, ws, 'Mapping_PCG');
+}
+
+// ── Base_Clients / Base_Fournisseurs (buildBase) ──────────────────────────
+// A:CompteNum B:CompteLib C:CompAuxNum D:CompAuxLib E:JournalCode F:EcritureDate G:Mois
+// H:PieceRef I:EcritureLib J:Debit K:Credit L:Solde M:EcritureLet N:Cle
+// O:Solde_Lettrage P:Statut_Lettrage
+// Retourne les données complètes (avec valeurs résolues) pour usage ultérieur (TCD).
+function buildBase(wb, rows, prefix, sheetName) {
+  const filtered = rows.filter(r => r._CompteNum.startsWith(prefix));
+
+  const COLS = [
+    'CompteNum', 'CompteLib', 'CompAuxNum', 'CompAuxLib',
+    'JournalCode', 'EcritureDate', 'Mois',
+    'PieceRef', 'EcritureLib',
+    'Debit', 'Credit', 'Solde',
+    'EcritureLet', 'Cle', 'Solde_Lettrage', 'Statut_Lettrage'
+  ];
+  // indices (0-based): Cle=13 (N), Solde=11 (L), Solde_Lettrage=14 (O), Statut_Lettrage=15 (P)
+  const iCle       = 13; // col N
+  const iSolde     = 11; // col L
+  const iSoldeLet  = 14; // col O
+  const iStatutLet = 15; // col P
+  const cleL   = colLetter(iCle);   // N
+  const soldeL = colLetter(iSolde); // L
+  const n = filtered.length;
+
+  // Pré-calcul : somme par Cle pour résoudre Solde_Lettrage en valeur numérique (utilisé par TCD)
+  const sumByCle = new Map();
+  filtered.forEach(r => {
+    sumByCle.set(r._Cle, (sumByCle.get(r._Cle) || 0) + r._Solde);
+  });
+
+  const normRow = (row, h) => {
+    if (h === 'Debit')           return row._Debit;
+    if (h === 'Credit')          return row._Credit;
+    if (h === 'Solde')           return row._Solde;
+    if (h === 'Mois')            return row._Mois;
+    if (h === 'Cle')             return row._Cle;
+    if (h === 'Solde_Lettrage')  return r2(sumByCle.get(row._Cle) || 0);
+    if (h === 'Statut_Lettrage') return Math.abs(r2(sumByCle.get(row._Cle) || 0)) < 0.005 ? 'Lettré' : 'Ouvert';
+    const k = Object.keys(row).find(x => !x.startsWith('_') && normalizeKey(x) === normalizeKey(h));
+    return k !== undefined ? (row[k] ?? '') : '';
+  };
+
+  // Construire l'AOA — les valeurs sont calculées (utilisées par le TCD)
+  const aoa = [COLS, ...filtered.map(row => COLS.map(h => normRow(row, h)))];
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+
+  // Override : Solde_Lettrage = formule SUMIF (avec valeur déjà calculée comme cache)
+  for (let r = 0; r < n; r++) {
+    const er = r + 2;
+    setFormulaCell(ws, r + 1, iSoldeLet,
+      `ROUND(SUMIF($${cleL}$2:$${cleL}$${n + 1},${cleL}${er},$${soldeL}$2:$${soldeL}$${n + 1}),2)`,
+      true);
+  }
+  // Override : Statut_Lettrage = formule IF (avec valeur déjà calculée comme cache)
+  for (let r = 0; r < n; r++) {
+    const er = r + 2;
+    const addr = XLSX.utils.encode_cell({ r: r + 1, c: iStatutLet });
+    const v = ws[addr] && ws[addr].v ? ws[addr].v : 'Ouvert';
+    ws[addr] = { t: 's', f: `IF(O${er}=0,"Lettré","Ouvert")`, v: v };
+  }
+
+  updateRef(ws, n, COLS.length);
+  ws['!cols'] = [10,32,12,28,10,12,8,14,32,12,12,12,10,22,15,16].map(w => ({ wch: w }));
+  XLSX.utils.book_append_sheet(wb, ws, sheetName);
+
+  // Retourne les données pour usage TCD (avec en-tête)
+  return aoa;
+}
+
+// ── Onglet vide qui sera la cible d'un TCD ──────────────────────────────
+function addEmptyPivotSheet(wb, sheetName, title) {
+  const ws = XLSX.utils.aoa_to_sheet([
+    [title],
+    ['Tableau croisé dynamique généré automatiquement'],
+    []
+  ]);
+  ws['!cols'] = Array(20).fill({ wch: 14 });
+  XLSX.utils.book_append_sheet(wb, ws, sheetName);
+}
+
+// ── TFT ───────────────────────────────────────────────────────────────────
+function buildTFT(wb, rows, fecCols) {
+  function buildSumifs(sumName, prefixes, journalFilter) {
+    const parts = prefixes.map(p => {
+      const accFilter = `,FEC_CompteNum,"${p}*"`;
+      const jourFilter = journalFilter
+        ? `,FEC_JournalCode,"${journalFilter}"`
+        : '';
+      return `SUMIFS(${sumName}${accFilter}${jourFilter})`;
+    });
+    return parts.length === 1 ? parts[0] : '(' + parts.join('+') + ')';
+  }
+
+  // Sum of Solde where account starts with prefix and journal IS AN entries
+  const fAN_solde   = (...prefixes) => buildSumifs('FEC_Solde',  prefixes, 'AN*');
+  const fAN_debit   = (...prefixes) => buildSumifs('FEC_Debit',  prefixes, 'AN*');
+  const fAN_credit  = (...prefixes) => buildSumifs('FEC_Credit', prefixes, 'AN*');
+  // Sum on all entries (no journal filter)
+  const fAll_solde  = (...prefixes) => buildSumifs('FEC_Solde',  prefixes, null);
+  const fAll_debit  = (...prefixes) => buildSumifs('FEC_Debit',  prefixes, null);
+  const fAll_credit = (...prefixes) => buildSumifs('FEC_Credit', prefixes, null);
+  // Sum on movement entries only (excluding AN)
+  const fMov_solde  = (...prefixes) => buildSumifs('FEC_Solde',  prefixes, '<>AN*');
+  const fMov_debit  = (...prefixes) => buildSumifs('FEC_Debit',  prefixes, '<>AN*');
+  const fMov_credit = (...prefixes) => buildSumifs('FEC_Credit', prefixes, '<>AN*');
+
+  // Helpers to build cell objects
+  const F = (formula) => ({ t: 'n', f: formula, v: 0 });
+
+  const data = [
+    /* 1  */ ['TABLEAU DES FLUX DE TRÉSORERIE', '', '', '', 'Méthode indirecte'],
+    /* 2  */ ['(formules dynamiques sur FEC_Brut)', '', '', '', ''],
+    /* 3  */ ['', 'N-1 (AN)', 'N (Total)', 'Variation', 'Comptes / Note'],
+    /* 4  */ ['', '', '', '', ''],
+    /* 5  */ ['I. CAPACITÉ D\'AUTOFINANCEMENT', '', '', '', ''],
+    /* 6  */ ['  Résultat net (signe inversé)', F(`-${fAN_solde('12')}`), F(`-${fAll_solde('12')}`), F('C6-B6'), '12x — neg. Solde = bénéfice'],
+    /* 7  */ ['  + Dotations amort. & prov.', 0, F(`${fMov_debit('681','686','687')}`), F('C7-B7'), '681, 686, 687'],
+    /* 8  */ ['  - Reprises amort. & prov.', 0, F(`-${fMov_credit('781','786','787')}`), F('C8-B8'), '781, 786, 787'],
+    /* 9  */ ['  - Subv. invest. virées', 0, F(`-${fMov_credit('777')}`), F('C9-B9'), '777'],
+    /* 10 */ ['  + VNC immobilisations cédées', 0, F(`${fMov_solde('675')}`), F('C10-B10'), '675'],
+    /* 11 */ ['  - Prix de cession immo.', 0, F(`-${fMov_solde('775')}`), F('C11-B11'), '775 (signe inversé)'],
+    /* 12 */ ['CAPACITÉ D\'AUTOFINANCEMENT (CAF)', F('SUM(B6:B11)'), F('SUM(C6:C11)'), F('C12-B12'), ''],
+    /* 13 */ ['', '', '', '', ''],
+    /* 14 */ ['II. VARIATION BFR (impact tréso = -ΔActif / +ΔPassif)', '', '', '', ''],
+    /* 15 */ ['  Stocks 3x', F(`${fAN_solde('31','32','33','34','35','37')}`), F(`${fAll_solde('31','32','33','34','35','37')}`), F('-(C15-B15)'), '3x — Variation Actif'],
+    /* 16 */ ['  Créances clients 41x', F(`${fAN_solde('411','412','413','416','418')}`), F(`${fAll_solde('411','412','413','416','418')}`), F('-(C16-B16)'), '411-418'],
+    /* 17 */ ['  Dettes fournisseurs 40x', F(`${fAN_solde('401','403','408')}`), F(`${fAll_solde('401','403','408')}`), F('-(C17-B17)'), '401, 403, 408'],
+    /* 18 */ ['  Autres créances expl.', F(`${fAN_solde('409','425','449','486')}`), F(`${fAll_solde('409','425','449','486')}`), F('-(C18-B18)'), '409, 425, 449, 486'],
+    /* 19 */ ['  Autres dettes expl.', F(`${fAN_solde('419','421','422','431','437','441','442','444','445','447','448','487')}`), F(`${fAll_solde('419','421','422','431','437','441','442','444','445','447','448','487')}`), F('-(C19-B19)'), '4xx dettes + 487'],
+    /* 20 */ ['VARIATION NETTE BFR', '', '', F('SUM(D15:D19)'), ''],
+    /* 21 */ ['', '', '', '', ''],
+    /* 22 */ ['III. FLUX D\'INVESTISSEMENT', '', '', '', ''],
+    /* 23 */ ['  - Acquisitions immo. brutes', 0, F(`-${fMov_debit('20','21','22','23','24','25','26','27')}`), F('C23-B23'), '20-27 (mouvements débit)'],
+    /* 24 */ ['  + Produits cessions', 0, F(`-${fMov_solde('775')}`), F('C24-B24'), '775'],
+    /* 25 */ ['FLUX NETS INVESTISSEMENT', '', '', F('SUM(D23:D24)'), ''],
+    /* 26 */ ['', '', '', '', ''],
+    /* 27 */ ['IV. FLUX DE FINANCEMENT', '', '', '', ''],
+    /* 28 */ ['  + Apports en capital', F(`-${fAN_solde('101','104')}`), F(`-${fAll_solde('101','104')}`), F('C28-B28'), '101, 104'],
+    /* 29 */ ['  + Subv. invest. reçues', F(`-${fAN_solde('131','138')}`), F(`-${fAll_solde('131','138')}`), F('C29-B29'), '131, 138'],
+    /* 30 */ ['  + Souscription emprunts (calculé)', 0, F(`${fMov_credit('161','162','163','164')}`), F('C30-B30'), '16x — mouvements crédit'],
+    /* 31 */ ['  - Remboursement emprunts (calculé)', 0, F(`-${fMov_debit('161','162','163','164')}`), F('C31-B31'), '16x — mouvements débit'],
+    /* 32 */ ['  - Dividendes versés (calculé)', 0, F(`-${fMov_debit('457')}`), F('C32-B32'), '457'],
+    /* 33 */ ['FLUX NETS FINANCEMENT', '', '', F('SUM(D28:D32)'), ''],
+    /* 34 */ ['', '', '', '', ''],
+    /* 35 */ ['V. SAISIE MANUELLE (vérification)', '', '', '', 'Cellules jaunes : à remplir'],
+    /* 36 */ ['  Emprunts souscrits — saisie', '', 0, F('C36-(-C30)'), 'Écart vs calculé (col D)'],
+    /* 37 */ ['  Emprunts remboursés — saisie', '', 0, F('C37-(-C31)'), ''],
+    /* 38 */ ['  Investissements — saisie', '', 0, F('C38-(-C23)'), ''],
+    /* 39 */ ['  Dividendes — saisie', '', 0, F('C39-(-C32)'), ''],
+    /* 40 */ ['', '', '', '', ''],
+    /* 41 */ ['VARIATION TRÉSORERIE (CAF + BFR + Invest. + Financement)', '', '', F('D12+D20+D25+D33'), ''],
+    /* 42 */ ['', '', '', '', ''],
+    /* 43 */ ['Trésorerie ouverture (5x AN)', F(`${fAN_solde('51','53','54','58')}`), '', '', 'AN sur 51, 53, 54, 58'],
+    /* 44 */ ['Trésorerie clôture (calculée)', '', F('B43+D41'), '', ''],
+    /* 45 */ ['Trésorerie clôture (5x toutes entrées)', '', F(`${fAll_solde('51','53','54','58')}`), '', 'Vérification'],
+    /* 46 */ ['Écart (doit être ≈ 0)', '', '', F('C45-C44'), 'Si ≠ 0 → vérifier les AN'],
+  ];
+
+  const ws = XLSX.utils.aoa_to_sheet(data);
+  ws['!cols'] = [{ wch: 60 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 50 }];
+
+  // Yellow style for manual input cells
+  const yellowStyle = {
+    fill:   { patternType: 'solid', fgColor: { rgb: 'FFFF00' } },
+    border: {
+      top:    { style: 'thin', color: { rgb: '000000' } },
+      bottom: { style: 'thin', color: { rgb: '000000' } },
+      left:   { style: 'thin', color: { rgb: '000000' } },
+      right:  { style: 'thin', color: { rgb: '000000' } }
+    },
+    numFmt: '#,##0.00;-#,##0.00;""'
+  };
+
+  ['C36','C37','C38','C39'].forEach(addr => {
+    if (!ws[addr]) ws[addr] = { t: 'n', v: 0 };
+    ws[addr].s = yellowStyle;
+  });
+
+  // Header row style
+  const headerStyle = {
+    font: { bold: true },
+    fill: { patternType: 'solid', fgColor: { rgb: 'E8E8E8' } },
+    alignment: { horizontal: 'center' }
+  };
+  ['B3','C3','D3','E3'].forEach(addr => {
+    if (ws[addr]) ws[addr].s = headerStyle;
+  });
+
+  // Section/total bold styling
+  const sectionStyle = { font: { bold: true } };
+  [5,12,14,20,22,25,27,33,35,41].forEach(r => {
+    ['A','B','C','D'].forEach(c => {
+      const addr = c + r;
+      if (ws[addr]) {
+        ws[addr].s = ws[addr].s ? Object.assign({}, ws[addr].s, sectionStyle) : sectionStyle;
+      }
+    });
+  });
+
+  XLSX.utils.book_append_sheet(wb, ws, 'TFT');
+}
+
+// ── Immobilisations ───────────────────────────────────────────────────────
+function buildImmobilisations(wb, rows) {
+  const openRows = rows.filter(r => isOpeningEntry(r));
+  const movRows  = rows.filter(r => !isOpeningEntry(r));
+
+  // Gather all 2x accounts
+  const allImmoRows = rows.filter(r => r._CompteNum.startsWith('2'));
+
+  // Build map: compteNum -> { lib, openDebit, openCredit, movDebit, movCredit }
+  const accountMap = new Map();
+  const getOrCreate = (compteNum, row) => {
+    if (!accountMap.has(compteNum)) {
+      const libKey = Object.keys(row).find(x => !x.startsWith('_') && normalizeKey(x) === 'comptelib');
+      accountMap.set(compteNum, {
+        lib: libKey ? String(row[libKey] || '') : '',
+        openSolde: 0, openDebit: 0, openCredit: 0,
+        movDebit: 0, movCredit: 0
+      });
+    }
+    return accountMap.get(compteNum);
+  };
+
+  openRows.filter(r => r._CompteNum.startsWith('2')).forEach(row => {
+    const acc = getOrCreate(row._CompteNum, row);
+    acc.openSolde += row._Solde;
+    acc.openDebit  += row._Debit;
+    acc.openCredit += row._Credit;
+  });
+
+  movRows.filter(r => r._CompteNum.startsWith('2')).forEach(row => {
+    const acc = getOrCreate(row._CompteNum, row);
+    acc.movDebit  += row._Debit;
+    acc.movCredit += row._Credit;
+  });
+
+  // Separate brut (20-27) from amort/déprec (28-29)
+  const brutAccounts  = [];
+  const amortAccounts = [];
+  accountMap.forEach((acc, compteNum) => {
+    if (compteNum.startsWith('28') || compteNum.startsWith('29')) {
+      amortAccounts.push({ compteNum, ...acc });
+    } else {
+      brutAccounts.push({ compteNum, ...acc });
+    }
+  });
+  brutAccounts.sort((a, b) => a.compteNum.localeCompare(b.compteNum));
+
+  // Helper to find matching amort account for a brut account
+  // e.g. 211 -> 2811, 201 -> 2801 etc.
+  const findAmort = (brutNum) => {
+    // Try '28' + rest, '29' + rest
+    const rest = brutNum.slice(1); // e.g. '211' -> '11', '201' -> '01'
+    const candidates = amortAccounts.filter(a =>
+      a.compteNum === '28' + rest || a.compteNum === '29' + rest ||
+      a.compteNum.startsWith('28') && a.compteNum.slice(2) === rest ||
+      a.compteNum.startsWith('29') && a.compteNum.slice(2) === rest
+    );
+    // Sum them all
+    return candidates.reduce((acc, a) => ({
+      openSolde: acc.openSolde + a.openSolde,
+      movDebit: acc.movDebit + a.movDebit,
+      movCredit: acc.movCredit + a.movCredit,
+    }), { openSolde: 0, movDebit: 0, movCredit: 0 });
+  };
+
+  const COLS = [
+    'CompteNum', 'Libellé', 'VNC_Ouv',
+    'Brut_Ouv', 'Acquisitions', 'Cessions', 'Brut_Clôt',
+    'Amort_Ouv', 'Dotations', 'Reprises_Sorties', 'Amort_Clôt',
+    'VNC_Clôt'
+  ];
+
+  const aoa = [
+    ['Tableau de variation des immobilisations — Calculé depuis le FEC', '', '', '', '', '', '', '', '', '', '', ''],
+    [],
+    COLS
+  ];
+
+  brutAccounts.forEach(brut => {
+    const brutOuv  = r2(brut.openSolde);
+    const acquis   = r2(brut.movDebit);
+    const cessions = r2(brut.movCredit);
+    const brutClot = r2(brutOuv + acquis - cessions);
+
+    const amort = findAmort(brut.compteNum);
+    const amortOuv    = r2(amort.openSolde);
+    const dotations   = r2(amort.movCredit);
+    const reprises    = r2(amort.movDebit);
+    const amortClot   = r2(amortOuv + dotations - reprises);
+
+    const vncOuv  = r2(brutOuv + amortOuv);
+    const vncClot = r2(brutClot + amortClot);
+
+    aoa.push([
+      brut.compteNum, brut.lib, vncOuv,
+      brutOuv, acquis, cessions, brutClot,
+      amortOuv, dotations, reprises, amortClot,
+      vncClot
+    ]);
+  });
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols'] = [10, 52, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14].map(w => ({ wch: w }));
+  XLSX.utils.book_append_sheet(wb, ws, 'Immobilisations');
+}
+
+// ── Capitaux_Propres ──────────────────────────────────────────────────────
+function buildCapitauxPropres(wb, rows) {
+  const openRows = rows.filter(r => isOpeningEntry(r));
+  const movRows  = rows.filter(r => !isOpeningEntry(r));
+
+  // Build a lookup from PCG_BASE for libellé (Racine -> Libellé)
+  const pcgLibMap = new Map();
+  PCG_BASE.slice(1).forEach(row => {
+    pcgLibMap.set(row[0], row[1]);
+  });
+  function getPCGLib(compteNum) {
+    for (const len of [3, 2, 1]) {
+      const k = compteNum.substring(0, len);
+      if (pcgLibMap.has(k)) return pcgLibMap.get(k);
+    }
+    return '';
+  }
+
+  // Gather all 1x accounts
+  const accountMap = new Map();
+  const getOrCreate = (compteNum, row) => {
+    if (!accountMap.has(compteNum)) {
+      const libKey = Object.keys(row).find(x => !x.startsWith('_') && normalizeKey(x) === 'comptelib');
+      accountMap.set(compteNum, {
+        lib: libKey ? String(row[libKey] || '') : '',
+        openSolde: 0,
+        augmentations: 0, // non-AN Credit
+        diminutions: 0,   // non-AN Debit
+      });
+    }
+    return accountMap.get(compteNum);
+  };
+
+  openRows.filter(r => r._CompteNum.startsWith('1')).forEach(row => {
+    const acc = getOrCreate(row._CompteNum, row);
+    acc.openSolde += row._Solde;
+  });
+  movRows.filter(r => r._CompteNum.startsWith('1')).forEach(row => {
+    const acc = getOrCreate(row._CompteNum, row);
+    acc.augmentations += row._Credit;
+    acc.diminutions   += row._Debit;
+  });
+
+  const sortedAccounts = [...accountMap.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]));
+
+  const COLS = [
+    'CompteNum', 'Libellé', 'Solde_Ouverture',
+    'Augmentations', 'Diminutions', 'Variation_Nette', 'Solde_Clôture',
+    'Rubrique'
+  ];
+
+  const aoa = [
+    ['Tableau de variation des capitaux propres — Calculé depuis le FEC', '', '', '', '', '', '', ''],
+    [],
+    COLS
+  ];
+
+  sortedAccounts.forEach(([compteNum, acc]) => {
+    const soldeOuv    = r2(acc.openSolde);
+    const augm        = r2(acc.augmentations);
+    const dimin       = r2(acc.diminutions);
+    const varNette    = r2(augm - dimin);
+    const soldeClot   = r2(soldeOuv + varNette);
+    const rubrique    = getPCGLib(compteNum);
+
+    aoa.push([
+      compteNum, acc.lib, soldeOuv,
+      augm, dimin, varNette, soldeClot,
+      rubrique
+    ]);
+  });
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols'] = [10, 48, 16, 16, 16, 16, 16, 48].map(w => ({ wch: w }));
+  XLSX.utils.book_append_sheet(wb, ws, 'Capitaux_Propres');
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// HELPERS GÉNÉRATION TCD (XML manuels via JSZip)
+// ═══════════════════════════════════════════════════════════════════════════
+
+function xmlEscape(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+                  .replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+}
+
+function isNumericValue(v) {
+  if (typeof v === 'number') return !isNaN(v);
+  if (v === null || v === undefined || v === '') return false;
+  const s = String(v).trim();
+  return /^-?\d+(\.\d+)?$/.test(s);
+}
+
+// Build sharedItems for a column. Returns {map: Map<string,number>, items: string[]}
+// orderedValues = optional array specifying order; otherwise uses first-occurrence order.
+function buildSharedItems(data, colIdx, orderedValues) {
+  const seen = new Set();
+  const items = [];
+  if (orderedValues) {
+    orderedValues.forEach(v => {
+      const key = String(v ?? '');
+      if (!seen.has(key)) { seen.add(key); items.push(key); }
+    });
+  }
+  for (let i = 1; i < data.length; i++) {
+    const v = data[i][colIdx];
+    const key = String(v ?? '');
+    if (!seen.has(key)) { seen.add(key); items.push(key); }
+  }
+  const map = new Map();
+  items.forEach((v, idx) => map.set(v, idx));
+  return { map, items };
+}
+
+// Détermine la nature d'un champ source (numérique vs texte vs shared)
+function analyzeField(data, colIdx) {
+  let allNumeric = true;
+  let hasNumber = false;
+  let hasString = false;
+  let hasEmpty = false;
+  let minV = Infinity, maxV = -Infinity;
+  for (let i = 1; i < data.length; i++) {
+    const v = data[i][colIdx];
+    if (v === null || v === undefined || v === '') { hasEmpty = true; continue; }
+    if (typeof v === 'number') {
+      hasNumber = true;
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    } else if (isNumericValue(v)) {
+      hasNumber = true;
+      const n = parseFloat(v);
+      if (n < minV) minV = n;
+      if (n > maxV) maxV = n;
+    } else {
+      hasString = true;
+      allNumeric = false;
+    }
+  }
+  if (!hasNumber && !hasString) {
+    return { kind: 'string', allNumeric: false, hasEmpty };
+  }
+  return {
+    kind: allNumeric ? 'number' : 'string',
+    hasNumber, hasString, hasEmpty,
+    minValue: minV === Infinity ? 0 : minV,
+    maxValue: maxV === -Infinity ? 0 : maxV
+  };
+}
+
+// Construit un cacheField XML (avec ou sans sharedItems list)
+function buildCacheField(name, sharedItems, fieldKind) {
+  if (sharedItems) {
+    let xml = `<cacheField name="${xmlEscape(name)}" numFmtId="0"><sharedItems count="${sharedItems.items.length}">`;
+    sharedItems.items.forEach(v => {
+      xml += `<s v="${xmlEscape(v)}"/>`;
+    });
+    xml += `</sharedItems></cacheField>`;
+    return xml;
+  }
+  if (fieldKind && fieldKind.kind === 'number') {
+    return `<cacheField name="${xmlEscape(name)}" numFmtId="0"><sharedItems containsSemiMixedTypes="0" containsString="0" containsNumber="1" minValue="${fieldKind.minValue}" maxValue="${fieldKind.maxValue}"/></cacheField>`;
+  }
+  return `<cacheField name="${xmlEscape(name)}" numFmtId="0"><sharedItems/></cacheField>`;
+}
+
+// Génère un élément XML pour une cellule de record
+// Si sharedMap est défini, le champ est en sharedItems → toujours utiliser <x v="..."/>
+function recordCellXml(value, sharedMap) {
+  if (sharedMap) {
+    // Champs shared : trouver l'index, même pour la valeur vide
+    const key = String(value ?? '');
+    const idx = sharedMap.get(key);
+    if (idx === undefined) return '<m/>';
+    return `<x v="${idx}"/>`;
+  }
+  if (value === null || value === undefined || value === '') return '<m/>';
+  if (typeof value === 'number') return `<n v="${value}"/>`;
+  if (isNumericValue(value)) return `<n v="${value}"/>`;
+  return `<s v="${xmlEscape(value)}"/>`;
+}
+
+// Configuration TCD :
+//   sourceData: array d'arrays (1ère ligne = en-têtes), source du cache
+//   sourceSheet, targetSheet: noms d'onglets
+//   pivotName: nom interne du TCD
+//   rowFields: [{idx, name}, ...]
+//   colFields: [{idx, name}, ...] (indices des champs servant d'axe colonne)
+//   pageFields: [{idx, name}, ...] (indices des champs en filtre de page)
+//   dataFields: [{idx, name, numFmtId}, ...]
+//   pivotIdx, cacheIdx: numéros (1-based)
+function buildPivotXmls(cfg) {
+  const { sourceData, sourceSheet, pivotName,
+          rowFields, colFields, pageFields, dataFields,
+          pivotIdx, cacheIdx } = cfg;
+
+  const headers = sourceData[0];
+  const nFields = headers.length;
+  const nRecords = sourceData.length - 1;
+
+  // Champs nécessitant des sharedItems (row/col/page)
+  const sharedFieldIdx = new Set();
+  rowFields.forEach(f => sharedFieldIdx.add(f.idx));
+  colFields.forEach(f => sharedFieldIdx.add(f.idx));
+  pageFields.forEach(f => sharedFieldIdx.add(f.idx));
+
+  // Construire les sharedItems pour chaque champ shared
+  const sharedItemsByField = new Map();
+  sharedFieldIdx.forEach(idx => {
+    sharedItemsByField.set(idx, buildSharedItems(sourceData, idx));
+  });
+
+  // Analyser chaque champ pour numFmt
+  const fieldKinds = [];
+  for (let c = 0; c < nFields; c++) {
+    fieldKinds.push(analyzeField(sourceData, c));
+  }
+
+  // ── 1. pivotCacheDefinition.xml ──────────────────────────────────────
+  const refRange = `A1:${colLetter(nFields - 1)}${sourceData.length}`;
+  let cacheDefXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<pivotCacheDefinition xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId1" refreshedBy="App" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3" recordCount="${nRecords}"><cacheSource type="worksheet"><worksheetSource ref="${refRange}" sheet="${xmlEscape(sourceSheet)}"/></cacheSource><cacheFields count="${nFields}">`;
+  for (let c = 0; c < nFields; c++) {
+    const shared = sharedItemsByField.get(c);
+    cacheDefXml += buildCacheField(headers[c], shared, fieldKinds[c]);
+  }
+  cacheDefXml += `</cacheFields></pivotCacheDefinition>`;
+
+  // ── 2. pivotCacheRecords.xml ─────────────────────────────────────────
+  let cacheRecXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<pivotCacheRecords xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" count="${nRecords}">`;
+  for (let i = 1; i < sourceData.length; i++) {
+    const row = sourceData[i];
+    let rowXml = '<r>';
+    for (let c = 0; c < nFields; c++) {
+      const sharedMap = sharedItemsByField.has(c) ? sharedItemsByField.get(c).map : null;
+      rowXml += recordCellXml(row[c], sharedMap);
+    }
+    rowXml += '</r>';
+    cacheRecXml += rowXml;
+  }
+  cacheRecXml += `</pivotCacheRecords>`;
+
+  // ── 3. pivotTable.xml ────────────────────────────────────────────────
+  // Calculer les combinaisons de rowFields apparaissant dans les données, ordonnées
+  const rowComboKeys = new Set();
+  const rowCombos = [];
+  for (let i = 1; i < sourceData.length; i++) {
+    const key = rowFields.map(f => String(sourceData[i][f.idx] ?? '')).join('\x00');
+    if (!rowComboKeys.has(key)) {
+      rowComboKeys.add(key);
+      rowCombos.push(rowFields.map(f => String(sourceData[i][f.idx] ?? '')));
+    }
+  }
+  // Trier selon l'ordre dans sharedItems
+  rowCombos.sort((a, b) => {
+    for (let k = 0; k < rowFields.length; k++) {
+      const m = sharedItemsByField.get(rowFields[k].idx).map;
+      const ai = m.get(a[k]) ?? -1;
+      const bi = m.get(b[k]) ?? -1;
+      if (ai !== bi) return ai - bi;
+    }
+    return 0;
+  });
+
+  // Combinaisons de colFields
+  const colComboKeys = new Set();
+  const colCombos = [];
+  if (colFields.length > 0) {
+    for (let i = 1; i < sourceData.length; i++) {
+      const key = colFields.map(f => String(sourceData[i][f.idx] ?? '')).join('\x00');
+      if (!colComboKeys.has(key)) {
+        colComboKeys.add(key);
+        colCombos.push(colFields.map(f => String(sourceData[i][f.idx] ?? '')));
+      }
+    }
+    colCombos.sort((a, b) => {
+      for (let k = 0; k < colFields.length; k++) {
+        const m = sharedItemsByField.get(colFields[k].idx).map;
+        const ai = m.get(a[k]) ?? -1;
+        const bi = m.get(b[k]) ?? -1;
+        if (ai !== bi) return ai - bi;
+      }
+      return 0;
+    });
+  }
+
+  // Estimation de la zone du TCD (juste pour le `location ref`)
+  const nDataCols = dataFields.length > 1
+    ? Math.max(1, colCombos.length || 1) * dataFields.length
+    : Math.max(1, colCombos.length || 1);
+  const totalRows = rowCombos.length + 4; // header + col header + data + grand total
+  const totalCols = rowFields.length + nDataCols + 1;
+  const locRef = `A3:${colLetter(Math.max(0, totalCols - 1))}${totalRows + 3}`;
+  const firstDataCol = rowFields.length;
+
+  // Page fields settings
+  const hasPage = pageFields.length > 0;
+  const pageCountAttr = hasPage ? ` rowPageCount="1" colPageCount="1"` : '';
+
+  let pivotXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<pivotTableDefinition xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" name="${xmlEscape(pivotName)}" cacheId="${cacheIdx}" applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" applyPatternFormats="0" applyAlignmentFormats="0" applyWidthHeightFormats="1" dataCaption="Valeurs" updatedVersion="6" minRefreshableVersion="3" useAutoFormatting="1" itemPrintTitles="1" createdVersion="6" indent="0" compact="0" compactData="0" multipleFieldFilters="0">`;
+  pivotXml += `<location ref="${locRef}" firstHeaderRow="1" firstDataRow="2" firstDataCol="${firstDataCol}"${pageCountAttr}/>`;
+
+  // pivotFields : un par champ source dans l'ordre
+  pivotXml += `<pivotFields count="${nFields}">`;
+  for (let c = 0; c < nFields; c++) {
+    const isRow  = rowFields.find(f => f.idx === c);
+    const isCol  = colFields.find(f => f.idx === c);
+    const isPage = pageFields.find(f => f.idx === c);
+    const isData = dataFields.find(f => f.idx === c);
+
+    let attrs = ` compact="0" outline="0" showAll="0" defaultSubtotal="0"`;
+    if (isRow)  attrs = ` axis="axisRow"` + attrs;
+    if (isCol)  attrs = ` axis="axisCol"` + attrs;
+    if (isPage) attrs = ` axis="axisPage"` + attrs;
+    if (isData) attrs += ` dataField="1"`;
+
+    if (isRow || isCol || isPage) {
+      const items = sharedItemsByField.get(c).items;
+      pivotXml += `<pivotField${attrs}><items count="${items.length}">`;
+      for (let i = 0; i < items.length; i++) {
+        pivotXml += `<item x="${i}"/>`;
+      }
+      pivotXml += `</items></pivotField>`;
+    } else {
+      pivotXml += `<pivotField${attrs}/>`;
+    }
+  }
+  pivotXml += `</pivotFields>`;
+
+  // rowFields + rowItems
+  if (rowFields.length > 0) {
+    pivotXml += `<rowFields count="${rowFields.length}">`;
+    rowFields.forEach(f => {
+      pivotXml += `<field x="${f.idx}"/>`;
+    });
+    pivotXml += `</rowFields>`;
+
+    pivotXml += `<rowItems count="${rowCombos.length + 1}">`;
+    rowCombos.forEach(combo => {
+      pivotXml += `<i>`;
+      for (let k = 0; k < rowFields.length; k++) {
+        const idx = sharedItemsByField.get(rowFields[k].idx).map.get(combo[k]) ?? 0;
+        pivotXml += `<x v="${idx}"/>`;
+      }
+      pivotXml += `</i>`;
+    });
+    // Grand total — un seul <x/>
+    pivotXml += `<i t="grand"><x/></i>`;
+    pivotXml += `</rowItems>`;
+  }
+
+  // colFields + colItems
+  if (colFields.length > 0) {
+    // Si on a des colFields ET plusieurs dataFields, on ajoute le pseudo-field -2
+    const includeDataAxis = dataFields.length > 1;
+    const colFieldCount = colFields.length + (includeDataAxis ? 1 : 0);
+    pivotXml += `<colFields count="${colFieldCount}">`;
+    colFields.forEach(f => {
+      pivotXml += `<field x="${f.idx}"/>`;
+    });
+    if (includeDataAxis) pivotXml += `<field x="-2"/>`;
+    pivotXml += `</colFields>`;
+
+    // colItems : pour chaque combinaison col, et pour chaque dataField, une entrée + un grand total
+    let colItemsXml = '';
+    let colItemsCount = 0;
+    if (includeDataAxis) {
+      // Pour chaque combo + chaque data field
+      colCombos.forEach((combo, ci) => {
+        for (let di = 0; di < dataFields.length; di++) {
+          colItemsXml += `<i${ci === 0 && di === 0 ? '' : ` i="${di}"`}>`;
+          for (let k = 0; k < colFields.length; k++) {
+            const idx = sharedItemsByField.get(colFields[k].idx).map.get(combo[k]) ?? 0;
+            colItemsXml += `<x v="${idx}"/>`;
+          }
+          colItemsXml += `<x v="${di}"/>`;
+          colItemsXml += `</i>`;
+          colItemsCount++;
+        }
+      });
+    } else {
+      colCombos.forEach((combo, ci) => {
+        colItemsXml += `<i>`;
+        for (let k = 0; k < colFields.length; k++) {
+          const idx = sharedItemsByField.get(colFields[k].idx).map.get(combo[k]) ?? 0;
+          colItemsXml += `<x v="${idx}"/>`;
+        }
+        colItemsXml += `</i>`;
+        colItemsCount++;
+      });
+    }
+    // Grand total col
+    colItemsXml += `<i t="grand"><x/></i>`;
+    colItemsCount++;
+    pivotXml += `<colItems count="${colItemsCount}">${colItemsXml}</colItems>`;
+  } else if (dataFields.length > 1) {
+    // Pas de colFields mais plusieurs data fields → axe colonne = data
+    pivotXml += `<colFields count="1"><field x="-2"/></colFields>`;
+    let colItemsXml = '';
+    for (let di = 0; di < dataFields.length; di++) {
+      if (di === 0) {
+        colItemsXml += `<i><x/></i>`;
+      } else {
+        colItemsXml += `<i i="${di}"><x v="${di}"/></i>`;
+      }
+    }
+    pivotXml += `<colItems count="${dataFields.length}">${colItemsXml}</colItems>`;
+  }
+
+  // pageFields
+  if (pageFields.length > 0) {
+    pivotXml += `<pageFields count="${pageFields.length}">`;
+    pageFields.forEach(f => {
+      pivotXml += `<pageField fld="${f.idx}" hier="-1"/>`;
+    });
+    pivotXml += `</pageFields>`;
+  }
+
+  // dataFields
+  if (dataFields.length > 0) {
+    pivotXml += `<dataFields count="${dataFields.length}">`;
+    dataFields.forEach(f => {
+      const fmt = f.numFmtId ? ` numFmtId="${f.numFmtId}"` : '';
+      pivotXml += `<dataField name="${xmlEscape(f.name)}" fld="${f.idx}" baseField="0" baseItem="0"${fmt}/>`;
+    });
+    pivotXml += `</dataFields>`;
+  }
+
+  pivotXml += `<pivotTableStyleInfo name="PivotStyleMedium9" showRowHeaders="1" showColHeaders="1" showRowStripes="0" showColStripes="0" showLastColumn="1"/>`;
+  pivotXml += `</pivotTableDefinition>`;
+
+  // ── 4. & 5. rels ─────────────────────────────────────────────────────
+  const cacheDefRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheRecords" Target="pivotCacheRecords${cacheIdx}.xml"/></Relationships>`;
+
+  const pivotTableRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheDefinition" Target="../pivotCache/pivotCacheDefinition${cacheIdx}.xml"/></Relationships>`;
+
+  return { cacheDefXml, cacheRecXml, pivotXml, cacheDefRels, pivotTableRels };
+}
+
+// Ajoute les 5 fichiers d'un TCD dans le ZIP
+function addPivotFilesToZip(zip, cfg) {
+  const xmls = buildPivotXmls(cfg);
+  zip.file(`xl/pivotCache/pivotCacheDefinition${cfg.cacheIdx}.xml`, xmls.cacheDefXml);
+  zip.file(`xl/pivotCache/pivotCacheRecords${cfg.cacheIdx}.xml`, xmls.cacheRecXml);
+  zip.file(`xl/pivotTables/pivotTable${cfg.pivotIdx}.xml`, xmls.pivotXml);
+  zip.file(`xl/pivotCache/_rels/pivotCacheDefinition${cfg.cacheIdx}.xml.rels`, xmls.cacheDefRels);
+  zip.file(`xl/pivotTables/_rels/pivotTable${cfg.pivotIdx}.xml.rels`, xmls.pivotTableRels);
+}
+
+// Met à jour [Content_Types].xml en ajoutant les Override pour les TCD
+async function updateContentTypes(zip, configs) {
+  const path = '[Content_Types].xml';
+  let xml = await zip.file(path).async('string');
+  // Préparer les overrides à ajouter
+  let overrides = '';
+  configs.forEach(cfg => {
+    overrides += `<Override PartName="/xl/pivotCache/pivotCacheDefinition${cfg.cacheIdx}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheDefinition+xml"/>`;
+    overrides += `<Override PartName="/xl/pivotCache/pivotCacheRecords${cfg.cacheIdx}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheRecords+xml"/>`;
+    overrides += `<Override PartName="/xl/pivotTables/pivotTable${cfg.pivotIdx}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.pivotTable+xml"/>`;
+  });
+  xml = xml.replace(/<\/Types>\s*$/, overrides + '</Types>');
+  zip.file(path, xml);
+}
+
+// Met à jour xl/_rels/workbook.xml.rels en ajoutant les pivotCacheDefinition
+// Retourne un map cacheIdx -> rId utilisé pour le ref dans workbook.xml
+async function updateWorkbookRels(zip, configs) {
+  const path = 'xl/_rels/workbook.xml.rels';
+  let xml = await zip.file(path).async('string');
+  // Trouver le plus haut rId existant
+  const ids = [...xml.matchAll(/Id="rId(\d+)"/g)].map(m => parseInt(m[1], 10));
+  let nextId = ids.length ? Math.max(...ids) + 1 : 1;
+  const cacheIdToRid = new Map();
+  let inserts = '';
+  configs.forEach(cfg => {
+    if (!cacheIdToRid.has(cfg.cacheIdx)) {
+      const rid = `rId${nextId++}`;
+      cacheIdToRid.set(cfg.cacheIdx, rid);
+      inserts += `<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheDefinition" Target="pivotCache/pivotCacheDefinition${cfg.cacheIdx}.xml"/>`;
+    }
+  });
+  xml = xml.replace(/<\/Relationships>\s*$/, inserts + '</Relationships>');
+  zip.file(path, xml);
+  return cacheIdToRid;
+}
+
+// Met à jour xl/workbook.xml en ajoutant <pivotCaches>
+async function updateWorkbookXml(zip, configs, cacheIdToRid) {
+  const path = 'xl/workbook.xml';
+  let xml = await zip.file(path).async('string');
+  // Construire le bloc pivotCaches (déduplicaté par cacheIdx)
+  const seenCaches = new Set();
+  let block = '<pivotCaches>';
+  configs.forEach(cfg => {
+    if (!seenCaches.has(cfg.cacheIdx)) {
+      seenCaches.add(cfg.cacheIdx);
+      const rid = cacheIdToRid.get(cfg.cacheIdx);
+      block += `<pivotCache cacheId="${cfg.cacheIdx}" r:id="${rid}"/>`;
+    }
+  });
+  block += '</pivotCaches>';
+  // Insérer juste avant </workbook> si pas déjà présent
+  if (!/<pivotCaches>/.test(xml)) {
+    xml = xml.replace(/<\/workbook>\s*$/, block + '</workbook>');
+  } else {
+    // Replace existing pivotCaches block
+    xml = xml.replace(/<pivotCaches>.*?<\/pivotCaches>/, block);
+  }
+  zip.file(path, xml);
+}
+
+// Crée/met à jour xl/worksheets/_rels/sheetN.xml.rels pour chaque sheet cible
+async function updateSheetRels(zip, cfg) {
+  const sheetIdx = cfg.targetSheetIdx;
+  const path = `xl/worksheets/_rels/sheet${sheetIdx}.xml.rels`;
+  let xml;
+  if (zip.file(path)) {
+    xml = await zip.file(path).async('string');
+    // Trouver le plus haut rId
+    const ids = [...xml.matchAll(/Id="rId(\d+)"/g)].map(m => parseInt(m[1], 10));
+    const nextId = ids.length ? Math.max(...ids) + 1 : 1;
+    const rid = `rId${nextId}`;
+    const insert = `<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotTable" Target="../pivotTables/pivotTable${cfg.pivotIdx}.xml"/>`;
+    xml = xml.replace(/<\/Relationships>\s*$/, insert + '</Relationships>');
+  } else {
+    xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotTable" Target="../pivotTables/pivotTable${cfg.pivotIdx}.xml"/></Relationships>`;
+  }
+  zip.file(path, xml);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ORCHESTRATEUR
+// ═══════════════════════════════════════════════════════════════════════════
+
+async function generateExcel(fecData, originalFilename) {
+  const wb = XLSX.utils.book_new();
+  const { rows } = fecData;
+
+  // Mapping nom d'onglet -> numéro de sheet (1-based, dans l'ordre d'append)
+  // FEC_Brut=1, Mapping_PCG=2, Base_Clients=3, Balance_Clients=4,
+  // Balance_Âgée_Clients=5, Base_Fournisseurs=6, Balance_Fournisseurs=7,
+  // Balance_Âgée_Fourn=8, TFT=9, Immobilisations=10, Capitaux_Propres=11
+
+  // 1. FEC_Brut
+  const fecCols = buildFECBrut(wb, fecData);
+
+  // 2. Mapping_PCG
+  buildMappingPCG(wb);
+
+  // 3. Base_Clients (41x) — retourne aoa pour le TCD
+  const baseClientsAoa = buildBase(wb, rows, '41', 'Base_Clients');
+
+  // 4. Balance_Clients (vide → cible TCD)
+  addEmptyPivotSheet(wb, 'Balance_Clients', 'Balance Clients (synthèse)');
+
+  // 5. Balance_Âgée_Clients (vide → cible TCD)
+  addEmptyPivotSheet(wb, 'Balance_Âgée_Clients', 'Balance âgée Clients (par mois)');
+
+  // 6. Base_Fournisseurs (40x)
+  const baseFournAoa = buildBase(wb, rows, '40', 'Base_Fournisseurs');
+
+  // 7. Balance_Fournisseurs (vide → cible TCD)
+  addEmptyPivotSheet(wb, 'Balance_Fournisseurs', 'Balance Fournisseurs (synthèse)');
+
+  // 8. Balance_Âgée_Fourn (vide → cible TCD)
+  addEmptyPivotSheet(wb, 'Balance_Âgée_Fourn', 'Balance âgée Fournisseurs (par mois)');
+
+  // 9. TFT
+  buildTFT(wb, rows, fecCols);
+
+  // 10. Immobilisations
+  buildImmobilisations(wb, rows);
+
+  // 11. Capitaux_Propres
+  buildCapitauxPropres(wb, rows);
+
+  // Named ranges referencing FEC_Brut columns
+  wb.Workbook = wb.Workbook || {};
+  wb.Workbook.Names = wb.Workbook.Names || [];
+  wb.Workbook.Names.push(
+    { Name: 'FEC_CompteNum',   Ref: `FEC_Brut!$${fecCols.compteNum}:$${fecCols.compteNum}` },
+    { Name: 'FEC_JournalCode', Ref: `FEC_Brut!$${fecCols.journalCode}:$${fecCols.journalCode}` },
+    { Name: 'FEC_Debit',       Ref: `FEC_Brut!$${fecCols.debit}:$${fecCols.debit}` },
+    { Name: 'FEC_Credit',      Ref: `FEC_Brut!$${fecCols.credit}:$${fecCols.credit}` },
+    { Name: 'FEC_Solde',       Ref: `FEC_Brut!$${fecCols.solde}:$${fecCols.solde}` },
+  );
+
+  // ═════════════════════════════════════════════════════════════════════
+  // GÉNÉRATION DES TCD via JSZip
+  // ═════════════════════════════════════════════════════════════════════
+  // 1. Générer le xlsx en mémoire
+  const buffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array', compression: true });
+
+  // 2. Charger avec JSZip
+  const zip = await JSZip.loadAsync(buffer);
+
+  // 3. Préparer les configurations TCD
+  // Index colonnes (0-based) Base_Clients/Base_Fournisseurs :
+  // 0=CompteNum 1=CompteLib 2=CompAuxNum 3=CompAuxLib 4=JournalCode
+  // 5=EcritureDate 6=Mois 7=PieceRef 8=EcritureLib 9=Debit 10=Credit
+  // 11=Solde 12=EcritureLet 13=Cle 14=Solde_Lettrage 15=Statut_Lettrage
+  const pivotConfigs = [];
+
+  if (baseClientsAoa.length > 1) {
+    // TCD 1 : Balance_Clients (synthèse, 3 totaux par CompAux)
+    pivotConfigs.push({
+      pivotIdx: 1,
+      cacheIdx: 1,
+      sourceSheet: 'Base_Clients',
+      sourceData: baseClientsAoa,
+      targetSheet: 'Balance_Clients',
+      targetSheetIdx: 4,
+      pivotName: 'TCD_Balance_Clients',
+      rowFields: [{ idx: 2, name: 'CompAuxNum' }, { idx: 3, name: 'CompAuxLib' }],
+      colFields: [],
+      pageFields: [],
+      dataFields: [
+        { idx: 9,  name: 'Total Débit',  numFmtId: 4 },
+        { idx: 10, name: 'Total Crédit', numFmtId: 4 },
+        { idx: 11, name: 'Total Solde',  numFmtId: 4 }
+      ]
+    });
+
+    // TCD 2 : Balance_Âgée_Clients (par mois, filtre statut)
+    pivotConfigs.push({
+      pivotIdx: 2,
+      cacheIdx: 2,
+      sourceSheet: 'Base_Clients',
+      sourceData: baseClientsAoa,
+      targetSheet: 'Balance_Âgée_Clients',
+      targetSheetIdx: 5,
+      pivotName: 'TCD_Balance_Âgée_Clients',
+      rowFields: [{ idx: 2, name: 'CompAuxNum' }, { idx: 3, name: 'CompAuxLib' }],
+      colFields: [{ idx: 6, name: 'Mois' }],
+      pageFields: [{ idx: 15, name: 'Statut_Lettrage' }],
+      dataFields: [
+        { idx: 11, name: 'Somme de Solde', numFmtId: 4 }
+      ]
+    });
+  }
+
+  if (baseFournAoa.length > 1) {
+    // TCD 3 : Balance_Fournisseurs
+    pivotConfigs.push({
+      pivotIdx: 3,
+      cacheIdx: 3,
+      sourceSheet: 'Base_Fournisseurs',
+      sourceData: baseFournAoa,
+      targetSheet: 'Balance_Fournisseurs',
+      targetSheetIdx: 7,
+      pivotName: 'TCD_Balance_Fournisseurs',
+      rowFields: [{ idx: 2, name: 'CompAuxNum' }, { idx: 3, name: 'CompAuxLib' }],
+      colFields: [],
+      pageFields: [],
+      dataFields: [
+        { idx: 9,  name: 'Total Débit',  numFmtId: 4 },
+        { idx: 10, name: 'Total Crédit', numFmtId: 4 },
+        { idx: 11, name: 'Total Solde',  numFmtId: 4 }
+      ]
+    });
+
+    // TCD 4 : Balance_Âgée_Fourn
+    pivotConfigs.push({
+      pivotIdx: 4,
+      cacheIdx: 4,
+      sourceSheet: 'Base_Fournisseurs',
+      sourceData: baseFournAoa,
+      targetSheet: 'Balance_Âgée_Fourn',
+      targetSheetIdx: 8,
+      pivotName: 'TCD_Balance_Âgée_Fourn',
+      rowFields: [{ idx: 2, name: 'CompAuxNum' }, { idx: 3, name: 'CompAuxLib' }],
+      colFields: [{ idx: 6, name: 'Mois' }],
+      pageFields: [{ idx: 15, name: 'Statut_Lettrage' }],
+      dataFields: [
+        { idx: 11, name: 'Somme de Solde', numFmtId: 4 }
+      ]
+    });
+  }
+
+  // 4. Ajouter chaque TCD (5 fichiers chacun)
+  for (const cfg of pivotConfigs) {
+    addPivotFilesToZip(zip, cfg);
+  }
+
+  // 5. Mettre à jour les fichiers méta
+  if (pivotConfigs.length > 0) {
+    await updateContentTypes(zip, pivotConfigs);
+    const cacheIdToRid = await updateWorkbookRels(zip, pivotConfigs);
+    await updateWorkbookXml(zip, pivotConfigs, cacheIdToRid);
+    for (const cfg of pivotConfigs) {
+      await updateSheetRels(zip, cfg);
+    }
+  }
+
+  // 6. Générer le blob final et déclencher le téléchargement
+  const finalBlob = await zip.generateAsync({
+    type: 'blob',
+    compression: 'DEFLATE',
+    compressionOptions: { level: 6 }
+  });
+
+  const outName = originalFilename.replace(/\.[^.]+$/, '') + '_analyse.xlsx';
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(finalBlob);
+  a.download = outName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(a.href);
+
+  return outName;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// INTERFACE UTILISATEUR
+// ═══════════════════════════════════════════════════════════════════════════
+
+const dropZone    = document.getElementById('drop-zone');
+const fileInput   = document.getElementById('file-input');
+const fileInfo    = document.getElementById('file-info');
+const btnGenerate = document.getElementById('btn-generate');
+const statusEl    = document.getElementById('status');
+
+let currentFile = null;
+
+function showStatus(msg, type) {
+  statusEl.textContent = msg;
+  statusEl.className = type;
+  statusEl.hidden = false;
+}
+
+function onFileSelected(file) {
+  if (!file) return;
+  currentFile = file;
+  fileInfo.textContent = `📄 ${file.name} — ${(file.size / 1024).toFixed(0)} Ko`;
+  fileInfo.hidden = false;
+  btnGenerate.hidden = false;
+  btnGenerate.disabled = false;
+  dropZone.classList.add('done');
+  showStatus('Fichier prêt. Cliquez sur "Générer" pour lancer l\'analyse.', 'info');
+}
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('over');
+  onFileSelected(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', e => onFileSelected(e.target.files[0]));
+
+btnGenerate.addEventListener('click', () => {
+  if (!currentFile) return;
+  btnGenerate.disabled = true;
+  showStatus('Lecture du fichier…', 'info');
+
+  const reader = new FileReader();
+
+  reader.onload = e => {
+    try {
+      showStatus('Analyse du FEC en cours…', 'info');
+      const fecData = parseFEC(e.target.result);
+      const { rows, isMontantSens, delim } = fecData;
+      const delimLabel = delim === '|' ? 'pipe' : delim === '\t' ? 'tabulation' : 'point-virgule';
+      showStatus(
+        `${rows.length} écritures · Format : ${isMontantSens ? 'Montant/Sens' : 'Débit/Crédit'} · Délimiteur : ${delimLabel}\n` +
+        'Génération du fichier Excel…',
+        'info'
+      );
+
+      setTimeout(async () => {
+        try {
+          const outName = await generateExcel(fecData, currentFile.name);
+          showStatus(
+            `✅ Fichier généré : ${outName}\n` +
+            `${rows.length} écritures • 11 onglets • 4 TCD intégrés`,
+            'success'
+          );
+        } catch (err) {
+          showStatus('Erreur lors de la génération : ' + err.message, 'error');
+          console.error(err);
+        }
+        btnGenerate.disabled = false;
+      }, 60);
+
+    } catch (err) {
+      showStatus('Erreur de lecture : ' + err.message, 'error');
+      console.error(err);
+      btnGenerate.disabled = false;
+    }
+  };
+
+  reader.onerror = () => showStatus('Impossible de lire le fichier.', 'error');
+  reader.readAsText(currentFile, 'UTF-8');
+});
+</script>
+</body>
+</html>

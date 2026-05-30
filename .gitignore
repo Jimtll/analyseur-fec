@@ -1,0 +1,11 @@
+# macOS
+.DS_Store
+
+# Données d'exemple / fichiers de travail — non publiés
+Exemple fec.TXT
+exemple balan ce agée.xlsx
+InstructionClaude.txt
+tasks/
+
+# Sorties générées
+*_analyse.xlsx
